@@ -110,7 +110,7 @@ export function buildBotanicalCornerDataUrl(): string {
 }
 
 export function buildCertificateWatermarkDataUrl(): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 600" width="640" height="600"><g opacity="0.16">${buildWatermarkInnerGroup()}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 600" width="640" height="600"><g opacity="0.08">${buildWatermarkInnerGroup()}</g></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -144,12 +144,12 @@ export function buildCertificateBackdropSvgString(
 
   <!-- Textured Off-White Parchment Paper Base -->
   <rect x="0" y="0" width="${width}" height="${height}" fill="${backgroundColor ?? 'url(#parchmentGlow)'}" />
-  <rect x="0" y="0" width="${width}" height="${height}" fill="#8b6f47" filter="url(#paperGrain)" opacity="${backgroundColor ? '0.28' : '0.55'}" />
+  <rect x="0" y="0" width="${width}" height="${height}" fill="#8b6f47" filter="url(#paperGrain)" opacity="${backgroundColor ? '0.18' : '0.35'}" />
 
   ${
     includeWatermark
-      ? `<!-- Evident Centered Watermark: Songbird, Foliage & Filigree -->
-  <g opacity="0.155" transform="translate(${wmX}, ${wmY}) scale(${wmScale})">
+      ? `<!-- Subtle Centered Watermark: Songbird, Foliage & Filigree -->
+  <g opacity="0.08" transform="translate(${wmX}, ${wmY}) scale(${wmScale})">
     ${buildWatermarkInnerGroup()}
   </g>`
       : ''

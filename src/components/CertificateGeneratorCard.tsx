@@ -1,5 +1,5 @@
 import { Award, FileText, ImageDown, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_EVENT_LOGO_URL } from '../hooks/useChampionshipStore';
 import type { Bird, BirdModality, Stage, StageEntry } from '../types/championship';
 import {
@@ -12,15 +12,16 @@ import {
   exportCertificateToPng,
   getCertificateCustomBackgroundColor,
   getCertificateCustomWatermarkUrl,
+  getCustomSealCertificateTemplateUrl,
+  hexToRgba,
+  normalizeSingleLineAddress,
+  prepareCertificateWatermarkCanvas,
 } from '../utils/certificateExport';
 import {
   loadTrimmedPresidentSignature,
   PRESIDENT_SIGNATURE_PATH,
 } from '../utils/certificateSignature';
-import {
-  loadImageElement,
-  trimTransparentImageCanvas,
-} from '../utils/reportCanvasHelpers';
+import { loadImageElement } from '../utils/reportCanvasHelpers';
 import {
   computeStageRanking,
   formatDatePtBr,
@@ -102,10 +103,12 @@ export function CertificateGeneratorCard({
   scoringPositions = 30,
   minPart1ToScore = 1,
 }: CertificateGeneratorCardProps) {
-  const certificatePositionsLimit = modality
-    ? Math.min(getModalityTopLimit(modality), scoringPositions)
-    : scoringPositions;
   const isTimeModality = isTimeScoredModality(modality);
+  const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(modality);
+  const isCustomSealTemplate = Boolean(customSealTemplateUrl);
+  const certificatePositionsLimit = modality
+    ? Math.min(isCustomSealTemplate ? 30 : getModalityTopLimit(modality), scoringPositions)
+    : scoringPositions;
 
   const [maxPosition, setMaxPosition] = useState<number>(certificatePositionsLimit);
   const [stageFilterId, setStageFilterId] = useState<string>('all');
@@ -114,6 +117,10 @@ export function CertificateGeneratorCard({
   const [logoError, setLogoError] = useState<string | null>(null);
   const [signatureUrl, setSignatureUrl] = useState<string>(PRESIDENT_SIGNATURE_PATH);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const addressRef = useRef<HTMLParagraphElement | null>(null);
+  const customTemplateContainerRef = useRef<HTMLDivElement | null>(null);
+  const [addressFontPx, setAddressFontPx] = useState<number>(12);
+  const [customPreviewScale, setCustomPreviewScale] = useState<number>(0.75);
 
   useEffect(() => {
     setMaxPosition(certificatePositionsLimit);
@@ -124,7 +131,9 @@ export function CertificateGeneratorCard({
   const customWatermarkRawUrl = getCertificateCustomWatermarkUrl(modality);
   const customBackgroundColor = getCertificateCustomBackgroundColor(modality);
   const [customWatermarkUrl, setCustomWatermarkUrl] = useState<string | null>(
-    customWatermarkRawUrl
+    customWatermarkRawUrl && !customWatermarkRawUrl.toLowerCase().endsWith('.jpg')
+      ? customWatermarkRawUrl
+      : null
   );
 
   useEffect(() => {
@@ -144,16 +153,20 @@ export function CertificateGeneratorCard({
       setCustomWatermarkUrl(null);
       return;
     }
-    setCustomWatermarkUrl(customWatermarkRawUrl);
+    if (!customWatermarkRawUrl.toLowerCase().endsWith('.jpg')) {
+      setCustomWatermarkUrl(customWatermarkRawUrl);
+    } else {
+      setCustomWatermarkUrl(null);
+    }
     let active = true;
     void loadImageElement(customWatermarkRawUrl).then((img) => {
       if (!active || !img || img.naturalWidth === 0) return;
-      const trimmed = trimTransparentImageCanvas(img);
-      if (trimmed instanceof HTMLCanvasElement) {
+      const prepared = prepareCertificateWatermarkCanvas(img);
+      if (prepared instanceof HTMLCanvasElement) {
         try {
-          setCustomWatermarkUrl(trimmed.toDataURL('image/png'));
+          setCustomWatermarkUrl(prepared.toDataURL('image/png'));
         } catch {
-          // keep original URL fallback
+          setCustomWatermarkUrl(customWatermarkRawUrl);
         }
       }
     });
@@ -233,6 +246,73 @@ export function CertificateGeneratorCard({
     [qualifyingRecords, selectedKey]
   );
 
+  const singleLineStageAddress = useMemo(
+    () =>
+      activeRecord?.stage.address
+        ? normalizeSingleLineAddress(activeRecord.stage.address)
+        : '',
+    [activeRecord?.stage.address]
+  );
+
+  const customBirdFontPx = useMemo(() => {
+    if (!isCustomSealTemplate || !activeRecord?.bird.name) return 40;
+    if (typeof document === 'undefined') return 40;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return 40;
+    let size = 40;
+    ctx.font = `700 ${size}px Tahoma, Verdana, Geneva, sans-serif`;
+    while (size > 24 && ctx.measureText(activeRecord.bird.name).width > 900) {
+      size -= 2;
+      ctx.font = `700 ${size}px Tahoma, Verdana, Geneva, sans-serif`;
+    }
+    return size;
+  }, [isCustomSealTemplate, activeRecord?.bird.name]);
+
+  useLayoutEffect(() => {
+    if (!isCustomSealTemplate || !activeRecord) return;
+    const el = customTemplateContainerRef.current;
+    if (!el) return;
+
+    const updateScale = () => {
+      if (el.clientWidth > 0) {
+        setCustomPreviewScale(el.clientWidth / 1200);
+      }
+    };
+
+    updateScale();
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => updateScale())
+        : null;
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [isCustomSealTemplate, activeRecord]);
+
+  useLayoutEffect(() => {
+    const el = addressRef.current;
+    if (!el || !singleLineStageAddress) return;
+
+    const fitAddress = () => {
+      let px = isCustomSealTemplate ? 14 : window.innerWidth < 640 ? 11 : 12;
+      const minPx = isCustomSealTemplate ? 8.5 : 7;
+      el.style.fontSize = `${px}px`;
+      while (px > minPx && el.scrollWidth > el.clientWidth + 1) {
+        px -= 0.5;
+        el.style.fontSize = `${px}px`;
+      }
+      setAddressFontPx(px);
+    };
+
+    fitAddress();
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => fitAddress())
+        : null;
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [singleLineStageAddress, isCustomSealTemplate, activeRecord?.key]);
+
   const previewIssuedAtText = useMemo(() => {
     const now = new Date();
     return `${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR', {
@@ -310,36 +390,36 @@ export function CertificateGeneratorCard({
     <section
       id="certificados-section"
       aria-label="Gerador de certificados de participação"
-      className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-3 print:hidden"
+      className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5 print:hidden"
     >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
         <div className="flex items-start gap-2 min-w-0">
           <Award className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
             <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
               Certificados dos {certificatePositionsLimit} Primeiros Colocados
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-[11px] text-slate-500">
               Disponível para os {certificatePositionsLimit} primeiros colocados de cada etapa. Selecione a etapa e a ave para baixar em PNG ou PDF.
             </p>
           </div>
         </div>
 
-        <span className="font-mono tabular-nums text-xs font-semibold text-emerald-800 shrink-0">
+        <span className="font-mono tabular-nums text-[11px] font-semibold text-emerald-800 shrink-0">
           {qualifyingRecords.length}{' '}
           {qualifyingRecords.length === 1 ? 'certificado disponível' : 'certificados disponíveis'}
         </span>
       </div>
 
       {/* Controls Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 sm:p-3">
-        <div className="sm:col-span-2">
+      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end bg-slate-50 border border-slate-200/80 rounded-lg p-2 sm:p-2.5">
+        <div className="col-span-1 sm:col-span-2">
           <label
             htmlFor="cert-max-position"
-            className="block text-[11px] font-semibold text-slate-600 mb-1"
+            className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
-            Até Posição (1º–{certificatePositionsLimit}º)
+            Até Pos. (1º–{certificatePositionsLimit}º)
           </label>
           <input
             id="cert-max-position"
@@ -349,14 +429,14 @@ export function CertificateGeneratorCard({
             inputMode="numeric"
             value={maxPosition}
             onChange={(e) => setMaxPosition(Number(e.target.value))}
-            className="w-full min-h-[38px] px-2.5 text-center font-mono tabular-nums text-sm font-bold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700"
+            className="w-full min-h-[34px] px-2 text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
           />
         </div>
 
-        <div className="sm:col-span-3">
+        <div className="col-span-1 sm:col-span-3">
           <label
             htmlFor="cert-stage-filter"
-            className="block text-[11px] font-semibold text-slate-600 mb-1"
+            className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
             Etapa
           </label>
@@ -364,7 +444,7 @@ export function CertificateGeneratorCard({
             id="cert-stage-filter"
             value={stageFilterId}
             onChange={(e) => setStageFilterId(e.target.value)}
-            className="w-full min-h-[38px] px-2.5 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+            className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
           >
             <option value="all">Qualquer etapa</option>
             {orderedStages.map((s) => (
@@ -375,10 +455,10 @@ export function CertificateGeneratorCard({
           </select>
         </div>
 
-        <div className="sm:col-span-4">
+        <div className="col-span-2 sm:col-span-4">
           <label
             htmlFor="cert-record-select"
-            className="block text-[11px] font-semibold text-slate-600 mb-1"
+            className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
             Ave e Etapa Classificada
           </label>
@@ -387,7 +467,7 @@ export function CertificateGeneratorCard({
             value={selectedKey}
             onChange={(e) => setSelectedKey(e.target.value)}
             disabled={qualifyingRecords.length === 0}
-            className="w-full min-h-[38px] px-2.5 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 cursor-pointer"
+            className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 cursor-pointer"
           >
             {qualifyingRecords.length === 0 ? (
               <option value="">Nenhuma ave entre os {clampedMaxPosition} primeiros</option>
@@ -402,7 +482,7 @@ export function CertificateGeneratorCard({
         </div>
 
         {!readOnly && onUpdateEventLogo && (
-          <div className="sm:col-span-3 flex items-center gap-1.5">
+          <div className="col-span-2 sm:col-span-3 flex items-center gap-1.5">
             <input
               ref={logoInputRef}
               type="file"
@@ -413,7 +493,7 @@ export function CertificateGeneratorCard({
             <button
               type="button"
               onClick={() => logoInputRef.current?.click()}
-              className="flex-1 min-h-[38px] px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+              className="flex-1 min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               <span>{eventLogoDataUrl ? 'Trocar Logo' : 'Logo Evento'}</span>
@@ -428,7 +508,7 @@ export function CertificateGeneratorCard({
                 }}
                 aria-label="Remover logomarca do evento"
                 title="Remover logomarca"
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-red-600 bg-white border border-slate-200 hover:bg-red-50 rounded-xl transition-colors cursor-pointer shrink-0"
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-red-600 bg-white border border-slate-200 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -441,7 +521,7 @@ export function CertificateGeneratorCard({
                 }}
                 aria-label="Restaurar logotipo padrão AOPE"
                 title="Usar logotipo padrão AOPE"
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-emerald-700 bg-white border border-slate-200 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer shrink-0"
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-emerald-700 bg-white border border-slate-200 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -469,204 +549,469 @@ export function CertificateGeneratorCard({
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Formal Classic Parchment Certificate Template Preview */}
-          <div
-            style={customBackgroundColor ? { backgroundColor: customBackgroundColor } : undefined}
-            className={`relative overflow-hidden rounded-2xl p-2 sm:p-3 border-[2px] border-[#b8860b] shadow-sm ${
-              customBackgroundColor
-                ? ''
-                : 'bg-[radial-gradient(circle_at_50%_45%,#fdfaf2_0%,#f8f3e4_68%,#efe6cf_100%)]'
-            }`}
-          >
-            {/* Evident centered watermark illustration */}
-            <img
-              src={
-                customWatermarkRawUrl
-                  ? customWatermarkUrl ?? customWatermarkRawUrl
-                  : watermarkUrl
-              }
-              alt=""
-              aria-hidden="true"
-              className={
-                customWatermarkRawUrl
-                  ? 'pointer-events-none select-none absolute inset-0 m-auto w-[64%] max-w-[460px] max-h-[82%] object-contain opacity-[0.78]'
-                  : 'pointer-events-none select-none absolute inset-0 m-auto w-[78%] max-w-[500px] object-contain opacity-100'
-              }
-            />
+          {customSealTemplateUrl ? (
+            <div
+              ref={customTemplateContainerRef}
+              className="relative w-full aspect-[1200/896] rounded-2xl overflow-hidden border border-[#b8860b] shadow-sm bg-[#fdfaf2]"
+            >
+              <div
+                style={{
+                  width: 1200,
+                  height: 896,
+                  transform: `scale(${customPreviewScale})`,
+                  transformOrigin: 'top left',
+                  fontFamily: 'Tahoma, Verdana, Geneva, sans-serif',
+                }}
+                className="relative select-none text-center"
+              >
+                <img
+                  src={customSealTemplateUrl}
+                  alt={`Certificado oficial ${modality ?? ''}`}
+                  style={{ opacity: 0.84 }}
+                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                />
 
-            {/* Four Botanical Corner Ornaments (Forest Green & Aged Gold) */}
-            <img
-              src={cornerOrnamentUrl}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none select-none absolute top-1 left-1 w-16 h-16 sm:w-24 sm:h-24"
-            />
-            <img
-              src={cornerOrnamentUrl}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none select-none absolute top-1 right-1 w-16 h-16 sm:w-24 sm:h-24 -scale-x-100"
-            />
-            <img
-              src={cornerOrnamentUrl}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none select-none absolute bottom-1 left-1 w-16 h-16 sm:w-24 sm:h-24 -scale-y-100"
-            />
-            <img
-              src={cornerOrnamentUrl}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none select-none absolute bottom-1 right-1 w-16 h-16 sm:w-24 sm:h-24 -scale-x-100 -scale-y-100"
-            />
+                {/* Soft ivory wash behind central text area for crisp legibility */}
+                <div
+                  style={{
+                    background:
+                      'radial-gradient(480px 225px at 600px 385px, rgba(253, 250, 242, 0.58) 0%, rgba(253, 250, 242, 0.36) 60%, rgba(253, 250, 242, 0) 100%)',
+                  }}
+                  className="absolute inset-0 pointer-events-none"
+                />
 
-            <div className="relative z-10 border border-[#d4af37] rounded-xl px-4 pt-6 pb-3 sm:px-10 sm:pt-7 sm:pb-4 text-center space-y-2.5">
-              {/* Top-Center Event Logo */}
-              <div className="flex justify-center">
-                {eventLogoDataUrl ? (
-                  <div className="h-20 sm:h-28 flex items-center justify-center bg-transparent">
-                    <img
-                      src={eventLogoDataUrl}
-                      alt="Logomarca do evento"
-                      className="max-h-full max-w-[260px] object-contain bg-transparent"
-                    />
-                  </div>
-                ) : !readOnly ? (
-                  <button
-                    type="button"
-                    onClick={() => logoInputRef.current?.click()}
-                    className="h-20 sm:h-28 px-6 border border-dashed border-[#c59b27]/60 bg-transparent hover:bg-[#fdfaf2]/50 rounded-xl inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 transition-colors cursor-pointer"
-                  >
-                    <Upload className="w-4 h-4" />
-                    <span>Logomarca do Evento</span>
-                  </button>
-                ) : null}
-              </div>
+                {/* Gentle ivory wash behind bottom-center signature and footer */}
+                <div
+                  style={{
+                    background:
+                      'radial-gradient(260px 72px at 600px 800px, rgba(253, 250, 242, 0.44) 0%, rgba(253, 250, 242, 0.22) 65%, rgba(253, 250, 242, 0) 100%)',
+                  }}
+                  className="absolute inset-0 pointer-events-none"
+                />
 
-              <p className="text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] text-[#1b4332]">
-                {championshipName} · Temporada {seasonYear}
-              </p>
+                {/* Brighter frosted metrics card interior */}
+                <div
+                  style={{
+                    left: 115,
+                    top: 456,
+                    width: 970,
+                    height: 160,
+                    borderRadius: 16,
+                    backgroundColor: 'rgba(255, 253, 248, 0.44)',
+                  }}
+                  className="absolute pointer-events-none"
+                />
 
-              <div className="space-y-1.5">
+                <p
+                  style={{ top: 198, fontSize: '14.5px' }}
+                  className="absolute inset-x-0 px-[120px] font-bold uppercase text-[#0f172a] leading-none truncate"
+                >
+                  {championshipName} · Temporada {seasonYear}
+                </p>
+
                 <h3
-                  style={{ fontFamily: 'Tahoma, Verdana, Geneva, sans-serif' }}
-                  className="text-xl sm:text-3xl font-bold tracking-wide text-[#14452f] drop-shadow-[0_1px_0_rgba(212,175,55,0.45)]"
+                  style={{
+                    top: 221,
+                    fontSize: '34px',
+                    textShadow: '0 1.5px 2.5px rgba(184, 134, 11, 0.28)',
+                  }}
+                  className="absolute inset-x-0 font-bold text-[#12402b] leading-none"
                 >
                   CERTIFICADO DE PARTICIPAÇÃO
                 </h3>
-                <div className="flex items-center justify-center gap-2">
-                  <span className="w-14 sm:w-20 h-[1.5px] bg-gradient-to-r from-transparent to-[#c59b27]" />
-                  <span className="w-2 h-2 rotate-45 bg-[#c59b27]" />
-                  <span className="w-14 sm:w-20 h-[1.5px] bg-gradient-to-l from-transparent to-[#c59b27]" />
-                </div>
-              </div>
 
-              <p className="text-xs sm:text-sm text-slate-700 italic pt-0.5">
-                Certificamos oficialmente que a ave competidora
-              </p>
+                <p
+                  style={{ top: 289, fontSize: '17.5px' }}
+                  className="absolute inset-x-0 italic font-medium text-[#0f172a] leading-none"
+                >
+                  Certificamos oficialmente que a ave competidora
+                </p>
 
-              <div className="space-y-0.5">
-                <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#14452f]">
+                <p
+                  style={{
+                    top: 352 - Math.round(customBirdFontPx * 0.8),
+                    fontSize: `${customBirdFontPx}px`,
+                  }}
+                  className="absolute inset-x-0 px-[120px] font-bold text-[#113d29] leading-none truncate"
+                >
                   {activeRecord.bird.name}
                 </p>
-                <p className="text-xs sm:text-sm font-semibold text-slate-800">
+
+                <p
+                  style={{ top: 369, fontSize: '17.5px' }}
+                  className="absolute inset-x-0 px-[140px] font-bold text-[#0f172a] leading-none truncate"
+                >
                   Proprietário: {activeRecord.bird.ownerName}
                 </p>
-              </div>
 
-              <p className="text-xs sm:text-sm text-slate-700 max-w-2xl mx-auto">
-                participou da{' '}
-                <strong className="text-slate-900">
-                  Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')}{' '}
-                  {activeRecord.stage.name}
-                </strong>
-                .
-              </p>
+                <p
+                  style={{ top: 405, fontSize: '16.5px', lineHeight: '21px' }}
+                  className="absolute left-[150px] w-[900px] italic text-[#0f172a]"
+                >
+                  participou da Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')}{' '}
+                  {activeRecord.stage.name}.
+                </p>
 
-              {/* Centered Cream/Ivory Semitransparent Metrics Card with Soft Shadow */}
-              <div className="bg-[#fdfaf1]/78 border border-[#d4af37]/50 rounded-2xl p-3.5 sm:p-4 shadow-[0_6px_20px_-6px_rgba(20,69,47,0.12)] max-w-2xl mx-auto space-y-2.5">
-                <div className="space-y-0.5">
-                  <p className="text-xs sm:text-sm font-bold text-slate-900">
-                    Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')} (
-                    {formatDatePtBr(activeRecord.stage.date)})
-                    {activeRecord.stakeNumber
-                      ? ` · Estaca ${activeRecord.stakeNumber}`
-                      : ''}
+                {/* Frosted Glass Card Metadata */}
+                <p
+                  style={{ top: 474, fontSize: '16.5px' }}
+                  className="absolute left-[114px] w-[972px] font-bold text-[#0f172a] leading-none"
+                >
+                  Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')} (
+                  {formatDatePtBr(activeRecord.stage.date)})
+                  {activeRecord.stakeNumber
+                    ? ` · Estaca ${activeRecord.stakeNumber}`
+                    : ''}
+                </p>
+
+                {singleLineStageAddress && (
+                  <p
+                    ref={addressRef}
+                    style={{ top: 500, fontSize: `${addressFontPx}px` }}
+                    className="absolute left-[138px] w-[924px] text-[#1e293b] whitespace-nowrap overflow-hidden leading-none"
+                  >
+                    {singleLineStageAddress}
                   </p>
-                  {activeRecord.stage.address && (
-                    <p className="text-[11px] sm:text-xs text-slate-600">
-                      {activeRecord.stage.address}
-                    </p>
-                  )}
-                </div>
+                )}
 
-                <div className="pt-2.5 border-t border-[#d4af37]/30 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div
+                  style={{ top: 549, left: 114, width: 972 }}
+                  className="absolute grid grid-cols-4 text-center"
+                >
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      Colocação
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#334155] leading-none"
+                    >
+                      COLOCAÇÃO
                     </p>
-                    <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-slate-900">
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-[#0f172a] leading-none"
+                    >
                       {activeRecord.position}º Lugar
                     </p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      Pontuação
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#334155] leading-none"
+                    >
+                      PONTUAÇÃO
                     </p>
-                    <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-emerald-700">
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-[#1b5e20] leading-none"
+                    >
                       {activeRecord.points} pts
                     </p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      {isTimeModality ? 'Tempo 10 min' : 'Cantos 10 min'}
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#334155] leading-none"
+                    >
+                      {isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN'}
                     </p>
-                    <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-slate-900">
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-[#0f172a] leading-none"
+                    >
                       {formatScoreValue(activeRecord.part1Songs, modality)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      {isTimeModality ? 'Tempo 15 min' : 'Cantos 15 min'}
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#334155] leading-none"
+                    >
+                      {isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN'}
                     </p>
-                    <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-sky-700">
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-[#0c4a6e] leading-none"
+                    >
                       {formatScoreValue(activeRecord.part2Songs, modality)}
                     </p>
                   </div>
                 </div>
-              </div>
 
-              {/* Signature & Official Footer (Lowered, Without Top Line) */}
-              <div className="pt-3 sm:pt-4 flex flex-col items-center">
-                <img
-                  src={signatureUrl}
-                  alt="Assinatura Presidente AOPE"
-                  className="pointer-events-none select-none h-11 sm:h-14 w-auto object-contain -mb-1"
-                />
-                <p className="text-xs sm:text-sm font-bold text-slate-900">Presidente AOPE</p>
-                <p className="text-[10px] font-mono text-slate-500 mt-0.5">
+                {/* Bottom Signature & Official Footer */}
+                <div
+                  style={{ left: 505, top: 730, width: 190, height: 76 }}
+                  className="absolute flex items-end justify-center"
+                >
+                  <img
+                    src={signatureUrl}
+                    alt="Assinatura Presidente AOPE"
+                    className="pointer-events-none select-none max-w-full max-h-full object-contain"
+                  />
+                </div>
+
+                <p
+                  style={{ top: 816, fontSize: '15.5px' }}
+                  className="absolute inset-x-0 font-bold text-[#0f172a] leading-none"
+                >
+                  Presidente AOPE
+                </p>
+
+                <p
+                  style={{ top: 839, fontSize: '11.5px' }}
+                  className="absolute inset-x-0 text-[#1e293b] leading-none"
+                >
                   Emitido em {previewIssuedAtText} · Canto &amp; Fibra · Documento Oficial
                 </p>
+
+                {/* Bottom-Right Gold Rosette Seal (1º .. 30º LUGAR) */}
+                <div
+                  style={{
+                    left: 1030.5,
+                    top: 711,
+                    color: '#7c500f',
+                    textShadow: '0 1.2px 0 rgba(255, 243, 184, 0.58)',
+                  }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center pointer-events-none"
+                >
+                  <div className="inline-flex items-start justify-center font-bold leading-none">
+                    <span
+                      style={{
+                        fontSize:
+                          String(activeRecord.position).length >= 2 ? '23px' : '26px',
+                      }}
+                    >
+                      {activeRecord.position}
+                    </span>
+                    <span
+                      style={{
+                        fontSize:
+                          String(activeRecord.position).length >= 2 ? '14px' : '15.5px',
+                        marginLeft: '1.5px',
+                        marginTop: '1px',
+                      }}
+                    >
+                      º
+                    </span>
+                  </div>
+                  <span
+                    style={{ fontSize: '13.5px', marginTop: '4px' }}
+                    className="font-bold leading-none tracking-tight"
+                  >
+                    LUGAR
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            /* Formal Classic Parchment Certificate Template Preview */
+            <div
+              style={customBackgroundColor ? { backgroundColor: customBackgroundColor } : undefined}
+              className={`relative overflow-hidden rounded-2xl p-2 sm:p-3 border-[2px] border-[#b8860b] shadow-sm ${
+                customBackgroundColor
+                  ? ''
+                  : 'bg-[radial-gradient(circle_at_50%_45%,#fdfaf2_0%,#f8f3e4_68%,#efe6cf_100%)]'
+              }`}
+            >
+              {/* Evident centered watermark illustration */}
+              {(customWatermarkRawUrl ? customWatermarkUrl : watermarkUrl) && (
+                <img
+                  src={customWatermarkRawUrl ? customWatermarkUrl! : watermarkUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className={
+                    customWatermarkRawUrl
+                      ? 'pointer-events-none select-none absolute inset-0 m-auto w-[64%] max-w-[460px] max-h-[82%] object-contain opacity-[0.34]'
+                      : 'pointer-events-none select-none absolute inset-0 m-auto w-[78%] max-w-[500px] object-contain opacity-100'
+                  }
+                />
+              )}
+
+              {/* Four Botanical Corner Ornaments (Forest Green & Aged Gold) */}
+              <img
+                src={cornerOrnamentUrl}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute top-1 left-1 w-16 h-16 sm:w-24 sm:h-24"
+              />
+              <img
+                src={cornerOrnamentUrl}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute top-1 right-1 w-16 h-16 sm:w-24 sm:h-24 -scale-x-100"
+              />
+              <img
+                src={cornerOrnamentUrl}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute bottom-1 left-1 w-16 h-16 sm:w-24 sm:h-24 -scale-y-100"
+              />
+              <img
+                src={cornerOrnamentUrl}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute bottom-1 right-1 w-16 h-16 sm:w-24 sm:h-24 -scale-x-100 -scale-y-100"
+              />
+
+              <div className="relative z-10 border border-[#d4af37] rounded-xl px-4 pt-6 pb-3 sm:px-10 sm:pt-7 sm:pb-4 text-center space-y-2.5">
+                {/* Top-Center Event Logo */}
+                <div className="flex justify-center">
+                  {eventLogoDataUrl ? (
+                    <div className="h-20 sm:h-28 flex items-center justify-center bg-transparent">
+                      <img
+                        src={eventLogoDataUrl}
+                        alt="Logomarca do evento"
+                        className="max-h-full max-w-[260px] object-contain bg-transparent"
+                      />
+                    </div>
+                  ) : !readOnly ? (
+                    <button
+                      type="button"
+                      onClick={() => logoInputRef.current?.click()}
+                      className="h-20 sm:h-28 px-6 border border-dashed border-[#c59b27]/60 bg-transparent hover:bg-[#fdfaf2]/50 rounded-xl inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 transition-colors cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4" />
+                      <span>Logomarca do Evento</span>
+                    </button>
+                  ) : null}
+                </div>
+
+                <p className="text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] text-[#1b4332]">
+                  {championshipName} · Temporada {seasonYear}
+                </p>
+
+                <div className="space-y-1.5">
+                  <h3
+                    style={{ fontFamily: 'Tahoma, Verdana, Geneva, sans-serif' }}
+                    className="text-xl sm:text-3xl font-bold tracking-wide text-[#14452f] drop-shadow-[0_1px_0_rgba(212,175,55,0.45)]"
+                  >
+                    CERTIFICADO DE PARTICIPAÇÃO
+                  </h3>
+                  <div className="flex items-center justify-center gap-2">
+                    <span className="w-14 sm:w-20 h-[1.5px] bg-gradient-to-r from-transparent to-[#c59b27]" />
+                    <span className="w-2 h-2 rotate-45 bg-[#c59b27]" />
+                    <span className="w-14 sm:w-20 h-[1.5px] bg-gradient-to-l from-transparent to-[#c59b27]" />
+                  </div>
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-700 italic pt-0.5">
+                  Certificamos oficialmente que a ave competidora
+                </p>
+
+                <div className="space-y-0.5">
+                  <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#14452f]">
+                    {activeRecord.bird.name}
+                  </p>
+                  <p className="text-xs sm:text-sm font-semibold text-slate-800">
+                    Proprietário: {activeRecord.bird.ownerName}
+                  </p>
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-700 max-w-2xl mx-auto">
+                  participou da{' '}
+                  <strong className="text-slate-900">
+                    Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')}{' '}
+                    {activeRecord.stage.name}
+                  </strong>
+                  .
+                </p>
+
+                {/* Centered Semitransparent Metrics Card Matching Certificate Color with Soft Shadow */}
+                <div
+                  style={
+                    customBackgroundColor
+                      ? { backgroundColor: hexToRgba(customBackgroundColor, 0.88) }
+                      : undefined
+                  }
+                  className={`border border-[#d4af37]/50 rounded-2xl p-3.5 sm:p-4 shadow-[0_6px_20px_-6px_rgba(20,69,47,0.12)] max-w-2xl mx-auto space-y-2.5 ${
+                    customBackgroundColor ? '' : 'bg-[#fdfaf1]/88'
+                  }`}
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-slate-900">
+                      Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')} (
+                      {formatDatePtBr(activeRecord.stage.date)})
+                      {activeRecord.stakeNumber
+                        ? ` · Estaca ${activeRecord.stakeNumber}`
+                        : ''}
+                    </p>
+                    {singleLineStageAddress && (
+                      <p
+                        ref={addressRef}
+                        style={{ fontSize: `${addressFontPx}px` }}
+                        className="text-slate-600 whitespace-nowrap overflow-hidden text-ellipsis leading-snug"
+                      >
+                        {singleLineStageAddress}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="pt-2.5 border-t border-[#d4af37]/30 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        Colocação
+                      </p>
+                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-slate-900">
+                        {activeRecord.position}º Lugar
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        Pontuação
+                      </p>
+                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-emerald-700">
+                        {activeRecord.points} pts
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        {isTimeModality ? 'Tempo 10 min' : 'Cantos 10 min'}
+                      </p>
+                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-slate-900">
+                        {formatScoreValue(activeRecord.part1Songs, modality)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        {isTimeModality ? 'Tempo 15 min' : 'Cantos 15 min'}
+                      </p>
+                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-sky-700">
+                        {formatScoreValue(activeRecord.part2Songs, modality)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Signature & Official Footer */}
+                <div className="pt-3 sm:pt-4 flex flex-col items-center">
+                  <img
+                    src={signatureUrl}
+                    alt="Assinatura Presidente AOPE"
+                    className="pointer-events-none select-none h-11 sm:h-14 w-auto object-contain -mb-1"
+                  />
+                  <p className="text-xs sm:text-sm font-bold text-slate-900">Presidente AOPE</p>
+                  <p className="text-[10px] font-mono text-slate-500 mt-0.5">
+                    Emitido em {previewIssuedAtText} · Canto &amp; Fibra · Documento Oficial
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Export Actions */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-0.5">
-            <p className="text-xs text-slate-500">
+            <p className="text-[11px] text-slate-500">
               Modelo pronto para envio digital (PNG) ou impressão paisagem (PDF A4).
             </p>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 disabled={exportingType !== null}
                 onClick={() => void handleDownloadPng(activeRecord)}
-                className="flex-1 sm:flex-none min-h-[38px] px-3 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ImageDown className="w-3.5 h-3.5 text-emerald-700" />
                 <span>
-                  {exportingType === 'png' ? 'Gerando...' : 'Baixar Imagem (PNG)'}
+                  {exportingType === 'png' ? 'Gerando...' : 'Baixar PNG'}
                 </span>
               </button>
 
@@ -674,7 +1019,7 @@ export function CertificateGeneratorCard({
                 type="button"
                 disabled={exportingType !== null}
                 onClick={() => void handleDownloadPdf(activeRecord)}
-                className="flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[34px] px-3 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>{exportingType === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>

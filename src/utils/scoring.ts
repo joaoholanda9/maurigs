@@ -75,9 +75,13 @@ export function getDefaultModalityRules(modality: BirdModality): ModalityRules {
   return { ...MODALITY_DEFAULT_RULES[modality] };
 }
 
-export function getModalityTopLimit(modality?: BirdModality): number {
-  if (modality === 'Canário-da-Terra') return 10;
+export function getModalityTopLimit(_modality?: BirdModality): number {
   return 30;
+}
+
+export function getRankingReportTopLimit(modality?: BirdModality): number {
+  if (modality === 'Bicudo') return 5;
+  return getModalityTopLimit(modality);
 }
 
 export function isTimeScoredModality(modality?: BirdModality): boolean {
@@ -321,11 +325,6 @@ export function computeStageRanking(
     }
 
     if (!aQualified && !bQualified) {
-      const stakeCmp = compareStakeNumbers(a.stakeNumber, b.stakeNumber);
-      if (stakeCmp !== 0) return stakeCmp;
-      if (b.part2Songs !== a.part2Songs) {
-        return b.part2Songs - a.part2Songs;
-      }
       return (entryIndexMap.get(a.id) ?? 0) - (entryIndexMap.get(b.id) ?? 0);
     }
 

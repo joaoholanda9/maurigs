@@ -27,6 +27,7 @@ import {
   computeStageRanking,
   downloadCsvFile,
   filterByMemberStatus,
+  findBirdsWithSameName,
   formatDatePtBr,
   formatScoreValue,
   formatTenthsAsTime,
@@ -56,8 +57,17 @@ interface TournamentViewProps {
   onSelectStage: (stageId: string) => void;
   onGoToStages: () => void;
   onGoToBirds: () => void;
+  onAddBird: (input: {
+    name: string;
+    ownerName: string;
+    isMember: boolean;
+  }) => { ok: boolean; error?: string; bird?: Bird };
   onEnrollBird: (stageId: string, birdId: string, stakeNumber?: string) => void;
-  onEnrollMultipleBirds: (stageId: string, birdIds: string[]) => void;
+  onEnrollMultipleBirds: (
+    stageId: string,
+    birdIds: string[],
+    stakesByBirdId?: Record<string, string>
+  ) => void;
   onRemoveBirdFromStage: (stageId: string, birdId: string) => void;
   onUpdateStakeNumber: (entryId: string, stakeNumber: string) => void;
   onUpdateSongs: (
@@ -176,6 +186,7 @@ export function TournamentView({
   onSelectStage,
   onGoToStages,
   onGoToBirds,
+  onAddBird,
   onEnrollBird,
   onEnrollMultipleBirds,
   onRemoveBirdFromStage,
@@ -190,12 +201,23 @@ export function TournamentView({
   const isTimeModality = isTimeScoredModality(modality);
   const timer = useStageTimer(part1Minutes, part2Minutes);
   const [subTab, setSubTab] = useState<StageSubTab>('contagem');
-  const [contagemOrder, setContagemOrder] = useState<'stake' | 'ranking'>('ranking');
+  const [contagemOrder, setContagemOrder] = useState<
+    'enrollment' | 'ranking' | 'part1' | 'stake'
+  >('enrollment');
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [frozenRankOrder, setFrozenRankOrder] = useState<string[] | null>(null);
   const blurTimerRef = useRef<number | null>(null);
   const [enrollDrawerOpen, setEnrollDrawerOpen] = useState(false);
   const [enrollSearch, setEnrollSearch] = useState('');
+  const [enrollStakeByBird, setEnrollStakeByBird] = useState<Record<string, string>>({});
+  const [enrollStakeMissingBirdId, setEnrollStakeMissingBirdId] = useState<string | null>(null);
+  const [newBirdFormOpen, setNewBirdFormOpen] = useState(false);
+  const [newBirdName, setNewBirdName] = useState('');
+  const [newBirdOwner, setNewBirdOwner] = useState('');
+  const [newBirdIsMember, setNewBirdIsMember] = useState(true);
+  const [newBirdStake, setNewBirdStake] = useState('');
+  const [newBirdError, setNewBirdError] = useState<string | null>(null);
+  const [confirmNewBirdSameName, setConfirmNewBirdSameName] = useState(false);
   const [participantSearch, setParticipantSearch] = useState('');
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
   const [judgeModalOpen, setJudgeModalOpen] = useState(false);
@@ -228,6 +250,20 @@ export function TournamentView({
     setFrozenRankOrder(null);
   }, [currentStage?.id, contagemOrder]);
 
+  useEffect(() => {
+    if (!enrollDrawerOpen) {
+      setEnrollStakeByBird({});
+      setEnrollStakeMissingBirdId(null);
+      setNewBirdFormOpen(false);
+      setNewBirdName('');
+      setNewBirdOwner('');
+      setNewBirdIsMember(true);
+      setNewBirdStake('');
+      setNewBirdError(null);
+      setConfirmNewBirdSameName(false);
+    }
+  }, [enrollDrawerOpen, currentStage?.id]);
+
   // Ranking ordenado: 2ª parte (maior->menor) -> 1ª parte desempate (maior->menor) -> ordem de registro
   const stageRanking: RankedStageEntry[] = useMemo(() => {
     if (!currentStage) return [];
@@ -251,18 +287,78 @@ export function TournamentView({
     return dups;
   }, [stageRanking]);
 
-  const contagemParticipants = useMemo(() => {
-    if (contagemOrder === 'stake') {
-      return [...stageRanking].sort((a, b) => {
-        const stakeCmp = compareStakeNumbers(a.entry.stakeNumber, b.entry.stakeNumber);
-        if (stakeCmp !== 0) return stakeCmp;
-        return a.bird.name.localeCompare(b.bird.name, 'pt-BR');
-      });
+  const enrollmentOrderMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!currentStage) return map;
+    let idx = 0;
+    for (const entry of entries) {
+      if (entry.stageId === currentStage.id) {
+        map.set(entry.id, idx++);
+      }
     }
+    return map;
+  }, [entries, currentStage]);
+
+  const part1SortedRanking = useMemo(() => {
+    return [...stageRanking].sort((a, b) => {
+      if (b.entry.part1Songs !== a.entry.part1Songs) {
+        return b.entry.part1Songs - a.entry.part1Songs;
+      }
+      if (b.entry.part2Songs !== a.entry.part2Songs) {
+        return b.entry.part2Songs - a.entry.part2Songs;
+      }
+      return (
+        (enrollmentOrderMap.get(a.entry.id) ?? 0) -
+        (enrollmentOrderMap.get(b.entry.id) ?? 0)
+      );
+    });
+  }, [stageRanking, enrollmentOrderMap]);
+
+  const part1PositionMap = useMemo(() => {
+    const map = new Map<string, number>();
+    let lastScore: number | null = null;
+    let lastRank = 0;
+    for (let i = 0; i < part1SortedRanking.length; i++) {
+      const item = part1SortedRanking[i];
+      if (item.entry.part1Songs <= 0) continue;
+      const rank = lastScore === item.entry.part1Songs ? lastRank : i + 1;
+      map.set(item.entry.id, rank);
+      lastScore = item.entry.part1Songs;
+      lastRank = rank;
+    }
+    return map;
+  }, [part1SortedRanking]);
+
+  const stakeSortedRanking = useMemo(() => {
+    return [...stageRanking].sort((a, b) => {
+      const stakeCmp = compareStakeNumbers(a.entry.stakeNumber, b.entry.stakeNumber);
+      if (stakeCmp !== 0) return stakeCmp;
+      return (
+        (enrollmentOrderMap.get(a.entry.id) ?? 0) -
+        (enrollmentOrderMap.get(b.entry.id) ?? 0)
+      );
+    });
+  }, [stageRanking, enrollmentOrderMap]);
+
+  const contagemParticipants = useMemo(() => {
+    if (contagemOrder === 'enrollment') {
+      return [...stageRanking].sort(
+        (a, b) =>
+          (enrollmentOrderMap.get(a.entry.id) ?? 0) -
+          (enrollmentOrderMap.get(b.entry.id) ?? 0)
+      );
+    }
+
+    const activeSorted =
+      contagemOrder === 'part1'
+        ? part1SortedRanking
+        : contagemOrder === 'stake'
+          ? stakeSortedRanking
+          : stageRanking;
 
     if (editingRowId && frozenRankOrder) {
       const orderIndex = new Map(frozenRankOrder.map((id, idx) => [id, idx]));
-      return [...stageRanking].sort((a, b) => {
+      return [...activeSorted].sort((a, b) => {
         const idxA = orderIndex.get(a.entry.id);
         const idxB = orderIndex.get(b.entry.id);
         if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
@@ -272,8 +368,16 @@ export function TournamentView({
       });
     }
 
-    return stageRanking;
-  }, [stageRanking, contagemOrder, editingRowId, frozenRankOrder]);
+    return activeSorted;
+  }, [
+    stageRanking,
+    part1SortedRanking,
+    stakeSortedRanking,
+    contagemOrder,
+    enrollmentOrderMap,
+    editingRowId,
+    frozenRankOrder,
+  ]);
 
   const handleRowInputsFocus = (entryId: string) => {
     if (blurTimerRef.current !== null) {
@@ -282,7 +386,13 @@ export function TournamentView({
     }
     if (editingRowId !== entryId) {
       setEditingRowId(entryId);
-      setFrozenRankOrder(stageRanking.map((r) => r.entry.id));
+      const baseOrder =
+        contagemOrder === 'part1'
+          ? part1SortedRanking
+          : contagemOrder === 'stake'
+            ? stakeSortedRanking
+            : stageRanking;
+      setFrozenRankOrder(baseOrder.map((r) => r.entry.id));
     }
   };
 
@@ -312,6 +422,101 @@ export function TournamentView({
     () => getNextAvailableStakeNumber(stageRanking.map((r) => r.entry)),
     [stageRanking]
   );
+
+  const usedStakeSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const { entry } of stageRanking) {
+      const normalized = entry.stakeNumber.trim().toUpperCase();
+      if (normalized) set.add(normalized);
+    }
+    return set;
+  }, [stageRanking]);
+
+  const handleEnrollWithStake = (birdId: string) => {
+    if (!currentStage) return;
+    const customStake = (enrollStakeByBird[birdId] ?? '').trim().toUpperCase();
+    if (!customStake) {
+      setEnrollStakeMissingBirdId(birdId);
+      const input = document.getElementById(`enroll-stake-${birdId}`) as HTMLInputElement | null;
+      input?.focus();
+      input?.select();
+      return;
+    }
+    setEnrollStakeMissingBirdId((prev) => (prev === birdId ? null : prev));
+    onEnrollBird(currentStage.id, birdId, customStake);
+    setEnrollStakeByBird((prev) => {
+      if (!(birdId in prev)) return prev;
+      const next = { ...prev };
+      delete next[birdId];
+      return next;
+    });
+  };
+
+  const newBirdSameNameMatches = useMemo(
+    () => findBirdsWithSameName(birds, newBirdName),
+    [birds, newBirdName]
+  );
+
+  const openNewBirdModal = (prefillName = '') => {
+    setNewBirdName(prefillName);
+    setNewBirdOwner('');
+    setNewBirdIsMember(true);
+    setNewBirdStake('');
+    setNewBirdError(null);
+    setConfirmNewBirdSameName(false);
+    setNewBirdFormOpen(true);
+    setEnrollDrawerOpen(true);
+  };
+
+  const handleSaveNewBird = (andEnroll: boolean) => {
+    if (!currentStage) return;
+    const trimmedName = newBirdName.trim();
+    const trimmedOwner = newBirdOwner.trim();
+    const trimmedStake = newBirdStake.trim().toUpperCase();
+
+    if (!trimmedName || !trimmedOwner) {
+      setNewBirdError('Informe o nome da ave e o proprietário.');
+      return;
+    }
+
+    if (andEnroll && !trimmedStake) {
+      setNewBirdError('Informe o número da estaca para cadastrar e inscrever na etapa.');
+      const input = document.getElementById('torneio-new-bird-stake') as HTMLInputElement | null;
+      input?.focus();
+      return;
+    }
+
+    if (newBirdSameNameMatches.length > 0 && !confirmNewBirdSameName) {
+      setNewBirdError(
+        `Já existe ave cadastrada com o nome "${trimmedName}". Marque a confirmação abaixo se desejar cadastrar mesmo assim.`
+      );
+      return;
+    }
+
+    const res = onAddBird({
+      name: trimmedName,
+      ownerName: trimmedOwner,
+      isMember: newBirdIsMember,
+    });
+
+    if (!res.ok || !res.bird) {
+      setNewBirdError(res.error ?? 'Não foi possível cadastrar a ave.');
+      return;
+    }
+
+    if (andEnroll) {
+      onEnrollBird(currentStage.id, res.bird.id, trimmedStake);
+    }
+
+    setNewBirdName('');
+    setNewBirdOwner('');
+    setNewBirdIsMember(true);
+    setNewBirdStake('');
+    setNewBirdError(null);
+    setConfirmNewBirdSameName(false);
+    setNewBirdFormOpen(false);
+    setEnrollSearch('');
+  };
 
   const enrolledBirdIds = useMemo(
     () => new Set(stageRanking.map((p) => p.bird.id)),
@@ -438,9 +643,9 @@ export function TournamentView({
   }
 
   return (
-    <div className="space-y-2.5 sm:space-y-3">
+    <div className="space-y-2 sm:space-y-2.5">
       {readOnly && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800">
           <Lock className="w-3.5 h-3.5 text-slate-700 shrink-0" />
           <span>
             <strong>Campeonato encerrado:</strong> as notas, estacas e regras de desempate estão em modo somente leitura.
@@ -448,19 +653,19 @@ export function TournamentView({
         </div>
       )}
 
-      {/* Compact Stage Selector + Sub-tabs (leveled) */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 space-y-1.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
+      {/* Compact Stage Selector + Sub-tabs */}
+      <div className="bg-white border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
           {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
         </p>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-1.5">
           <div className="flex-1 min-w-0">
             <select
               id="stage-selector"
               aria-label="Etapa selecionada"
               value={currentStage.id}
               onChange={(e) => onSelectStage(e.target.value)}
-              className="w-full h-[40px] px-2.5 font-display text-sm sm:text-base font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+              className="w-full h-[36px] px-2.5 font-display text-xs sm:text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
             >
               {orderedStages.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -471,11 +676,11 @@ export function TournamentView({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 md:inline-flex items-center gap-1 p-0.5 h-[40px] bg-slate-100 rounded-xl border border-slate-200/80 shrink-0">
+          <div className="grid grid-cols-2 md:inline-flex items-center gap-0.5 p-0.5 h-[36px] bg-slate-100 rounded-lg border border-slate-200/80 shrink-0">
             <button
               type="button"
               onClick={() => setSubTab('contagem')}
-              className={`h-full px-3 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`h-full px-2.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 subTab === 'contagem'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -486,7 +691,7 @@ export function TournamentView({
             <button
               type="button"
               onClick={() => setSubTab('classificacao')}
-              className={`h-full px-3 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`h-full px-2.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 subTab === 'classificacao'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -497,12 +702,12 @@ export function TournamentView({
           </div>
         </div>
 
-        <p className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5 truncate">
+        <p className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5 leading-tight">
           <span className="font-mono tabular-nums text-slate-700">
             {formatDatePtBr(currentStage.date)}
           </span>
           <span aria-hidden="true">·</span>
-          <span className="truncate">{currentStage.address}</span>
+          <span className="truncate max-w-full">{currentStage.address}</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums text-slate-700">
             {stageRanking.length} aves
@@ -511,13 +716,13 @@ export function TournamentView({
       </div>
 
       {subTab === 'contagem' ? (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {/* Official Countdown Stopwatch */}
           {!readOnly && <StageStopwatch timer={timer} />}
 
           {/* Compact Participants Toolbar */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-            <div className="relative flex-1 min-w-[160px]">
+          <div className="flex flex-col md:flex-row md:items-center gap-1.5 sm:gap-2">
+            <div className="relative w-full md:flex-1 min-w-0">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -525,67 +730,109 @@ export function TournamentView({
                 onChange={(e) => setParticipantSearch(e.target.value)}
                 placeholder="Buscar entrada, estaca ou ave..."
                 aria-label="Filtrar aves inscritas na etapa"
-                className="w-full min-h-[38px] pl-8 pr-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-white border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full min-h-[34px] pl-8 pr-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-white border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-700"
               />
             </div>
 
-            {stageRanking.length > 1 && (
-              <div
-                role="group"
-                aria-label="Ordenação da contagem"
-                className="inline-flex items-center gap-0.5 p-0.5 h-[38px] bg-slate-100 rounded-xl border border-slate-200/80 shrink-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => setContagemOrder('ranking')}
-                  className={`h-full px-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                    contagemOrder === 'ranking'
-                      ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between md:justify-end gap-1.5 shrink-0">
+              {stageRanking.length > 1 && (
+                <div
+                  role="group"
+                  aria-label="Ordenação da contagem"
+                  className="inline-flex flex-wrap sm:flex-nowrap items-center gap-0.5 p-0.5 min-h-[34px] bg-slate-100 rounded-lg border border-slate-200/80 max-w-full"
                 >
-                  Posição
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setContagemOrder('stake')}
-                  className={`h-full px-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                    contagemOrder === 'stake'
-                      ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Entrada
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setContagemOrder('enrollment')}
+                    className={`h-[28px] px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      contagemOrder === 'enrollment'
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Inscrição
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setContagemOrder('ranking')}
+                    className={`h-[28px] px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      contagemOrder === 'ranking'
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Posição
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setContagemOrder('part1')}
+                    title={
+                      isTimeModality
+                        ? `Ordenar pelos melhores tempos nos ${part1Minutes}m`
+                        : `Ordenar pelos melhores cantos nos ${part1Minutes}m`
+                    }
+                    className={`h-[28px] px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      contagemOrder === 'part1'
+                        ? 'bg-white text-emerald-800 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Melhores {part1Minutes}m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setContagemOrder('stake')}
+                    title="Ordenar pela numeração das estacas"
+                    className={`h-[28px] px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      contagemOrder === 'stake'
+                        ? 'bg-white text-amber-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Por Estaca
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1.5 ml-auto sm:ml-0 shrink-0">
+                {!readOnly && stageRanking.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openJudgeMode()}
+                    title={
+                      isTimeModality
+                        ? 'Modo Mesa (marcação de tempo em tempo real)'
+                        : 'Modo Mesa (+1 Canto em tempo real)'
+                    }
+                    className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Modo Mesa</span>
+                  </button>
+                )}
+
+                {!readOnly && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openNewBirdModal('')}
+                      className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Cadastrar Ave</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEnrollDrawerOpen(true)}
+                      className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Inscrever</span>
+                    </button>
+                  </>
+                )}
               </div>
-            )}
-
-            {!readOnly && stageRanking.length > 0 && (
-              <button
-                type="button"
-                onClick={() => openJudgeMode()}
-                title={
-                  isTimeModality
-                    ? 'Modo Mesa (marcação de tempo em tempo real)'
-                    : 'Modo Mesa (+1 Canto em tempo real)'
-                }
-                className="min-h-[38px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Modo Mesa</span>
-              </button>
-            )}
-
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => setEnrollDrawerOpen(true)}
-                className="min-h-[38px] px-3 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Inscrever</span>
-              </button>
-            )}
+            </div>
           </div>
 
           {duplicateStakeSet.size > 0 && (
@@ -611,14 +858,24 @@ export function TournamentView({
                     : `Inscreva as aves por ordem de entrada. A pontuação (${scoringPositions} a 1 pt) só passa a valer após registrar pelo menos ${minPart1ToScore} canto(s) nos ${part1Minutes} minutos.`}
               </p>
               {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => setEnrollDrawerOpen(true)}
-                  className="mt-3.5 min-h-[38px] px-4 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl cursor-pointer"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Inscrever Aves</span>
-                </button>
+                <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openNewBirdModal('')}
+                    className="min-h-[38px] px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-xl cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Cadastrar Ave</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnrollDrawerOpen(true)}
+                    className="min-h-[38px] px-4 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Inscrever Aves</span>
+                  </button>
+                </div>
               )}
             </div>
           ) : filteredParticipants.length === 0 ? (
@@ -626,7 +883,7 @@ export function TournamentView({
               Nenhuma ave inscrita corresponde à busca.
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
+            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
               {filteredParticipants.map(({ entry, bird, position, points }) => {
                 const normalizedStake = entry.stakeNumber.trim().toUpperCase();
                 const isDupStake =
@@ -641,30 +898,59 @@ export function TournamentView({
                 return (
                   <div
                     key={entry.id}
-                    className="px-2.5 py-2 sm:px-3.5 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    className="px-2.5 py-1.5 sm:px-3 sm:py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2"
                   >
                     {/* Position, Points, Bird & Stake */}
                     <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-16 shrink-0 leading-tight">
-                          <span
-                            className={`block font-mono tabular-nums text-xs sm:text-sm font-bold ${
-                              isQualified ? 'text-slate-900' : 'text-slate-400'
-                            }`}
-                          >
-                            {isQualified ? `${position}º` : '—'}
-                          </span>
-                          <span
-                            className={`block tabular-nums leading-tight ${
-                              isQualified
-                                ? 'font-mono text-[11px] font-bold text-red-600'
-                                : 'text-[10px] font-medium text-slate-500'
-                            }`}
-                          >
-                            {isQualified
-                              ? `${String(points).padStart(2, '0')} pts`
-                              : `Aguard. ${part1Minutes}m`}
-                          </span>
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                        <div className="w-14 shrink-0 leading-tight">
+                          {contagemOrder === 'part1' ? (
+                            <>
+                              <span
+                                className={`block font-mono tabular-nums text-xs sm:text-sm font-bold ${
+                                  part1PositionMap.has(entry.id)
+                                    ? 'text-emerald-800'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {part1PositionMap.has(entry.id)
+                                  ? `${part1PositionMap.get(entry.id)}º`
+                                  : '—'}
+                              </span>
+                              <span
+                                className={`block tabular-nums leading-tight ${
+                                  part1PositionMap.has(entry.id)
+                                    ? 'text-[10px] font-semibold text-emerald-700'
+                                    : 'text-[10px] font-medium text-slate-500'
+                                }`}
+                              >
+                                {part1PositionMap.has(entry.id)
+                                  ? `nos ${part1Minutes}m`
+                                  : `Ag. ${part1Minutes}m`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span
+                                className={`block font-mono tabular-nums text-xs sm:text-sm font-bold ${
+                                  isQualified ? 'text-slate-900' : 'text-slate-400'
+                                }`}
+                              >
+                                {isQualified ? `${position}º` : '—'}
+                              </span>
+                              <span
+                                className={`block tabular-nums leading-tight ${
+                                  isQualified
+                                    ? 'font-mono text-[10px] sm:text-[11px] font-bold text-red-600'
+                                    : 'text-[10px] font-medium text-slate-500'
+                                }`}
+                              >
+                                {isQualified
+                                  ? `${String(points).padStart(2, '0')} pts`
+                                  : `Ag. ${part1Minutes}m`}
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         <div className="min-w-0">
@@ -688,7 +974,7 @@ export function TournamentView({
                       {/* Inline Stake (yellow card) + Remove on mobile */}
                       <div className="flex items-center gap-1 sm:hidden shrink-0">
                         <div
-                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded-xl border ${
+                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg border ${
                             isDupStake
                               ? 'bg-amber-100 border-amber-500'
                               : 'bg-yellow-50 border-yellow-300'
@@ -703,7 +989,7 @@ export function TournamentView({
                             onCommit={(nextVal) => onUpdateStakeNumber(entry.id, nextVal)}
                             placeholder="—"
                             ariaLabel={`Estaca de ${bird.name}`}
-                            className={`w-10 min-h-[30px] text-center font-mono tabular-nums text-xs font-bold uppercase rounded-lg border focus:outline-none focus:ring-2 disabled:opacity-75 disabled:cursor-not-allowed ${
+                            className={`w-10 min-h-[28px] text-center font-mono tabular-nums text-xs font-bold uppercase rounded-md border focus:outline-none focus:ring-2 disabled:opacity-75 disabled:cursor-not-allowed ${
                               isDupStake
                                 ? 'bg-white border-amber-400 text-amber-900 focus:ring-amber-600'
                                 : 'bg-white border-yellow-300 text-slate-900 focus:ring-yellow-500'
@@ -715,7 +1001,7 @@ export function TournamentView({
                             type="button"
                             onClick={() => onRemoveBirdFromStage(currentStage.id, bird.id)}
                             aria-label={`Remover ${bird.name}`}
-                            className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                            className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -724,9 +1010,9 @@ export function TournamentView({
                     </div>
 
                     {/* Right Side: Stake yellow card (tablet/desktop) + numeric counts */}
-                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
                       <div
-                        className={`hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-xl border ${
+                        className={`hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded-lg border ${
                           isDupStake
                             ? 'bg-amber-100 border-amber-500'
                             : 'bg-yellow-50 border-yellow-300'
@@ -734,7 +1020,7 @@ export function TournamentView({
                       >
                         <label
                           htmlFor={`torneio-stake-${entry.id}`}
-                          className="text-[11px] font-semibold text-yellow-900 whitespace-nowrap"
+                          className="text-[10px] font-semibold text-yellow-900 whitespace-nowrap"
                         >
                           Est.
                         </label>
@@ -745,7 +1031,7 @@ export function TournamentView({
                           onCommit={(nextVal) => onUpdateStakeNumber(entry.id, nextVal)}
                           placeholder="—"
                           ariaLabel={`Número da estaca de ${bird.name}`}
-                          className={`w-12 min-h-[34px] text-center font-mono tabular-nums text-xs font-bold uppercase rounded-lg border focus:outline-none focus:ring-2 disabled:opacity-75 disabled:cursor-not-allowed ${
+                          className={`w-11 min-h-[30px] text-center font-mono tabular-nums text-xs font-bold uppercase rounded-md border focus:outline-none focus:ring-2 disabled:opacity-75 disabled:cursor-not-allowed ${
                             isDupStake
                               ? 'bg-white border-amber-400 text-amber-900 focus:ring-amber-600'
                               : 'bg-white border-yellow-300 text-slate-900 focus:ring-yellow-500'
@@ -760,7 +1046,7 @@ export function TournamentView({
                         className="grid grid-cols-2 gap-1.5 flex-1 sm:flex-none"
                       >
                         <div
-                          className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl border ${
+                          className={`flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 rounded-lg border ${
                             timer.activeRound === 'part1'
                               ? 'bg-emerald-50/50 border-emerald-300'
                               : 'bg-slate-50 border-slate-200'
@@ -768,7 +1054,7 @@ export function TournamentView({
                         >
                           <label
                             htmlFor={`p1-${entry.id}`}
-                            className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                            className="text-[10px] sm:text-[11px] font-semibold text-slate-600 whitespace-nowrap"
                           >
                             {part1Minutes}m
                           </label>
@@ -788,7 +1074,7 @@ export function TournamentView({
                                 nextInput?.focus();
                                 nextInput?.select();
                               }}
-                              className="w-20 min-h-[34px] text-center font-mono tabular-nums text-sm font-bold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-75 disabled:cursor-not-allowed"
+                              className="w-[68px] sm:w-[74px] min-h-[30px] text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-75 disabled:cursor-not-allowed"
                             />
                           ) : (
                             <SongCountInput
@@ -806,14 +1092,14 @@ export function TournamentView({
                                 nextInput?.focus();
                                 nextInput?.select();
                               }}
-                              className="w-16 sm:w-14 min-h-[34px] text-center font-mono tabular-nums text-sm font-bold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-75 disabled:cursor-not-allowed"
+                              className="w-14 min-h-[30px] text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-75 disabled:cursor-not-allowed"
                             />
                           )}
                         </div>
 
                         <div
                           title={part2LockHint}
-                          className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl border transition-colors ${
+                          className={`flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 rounded-lg border transition-colors ${
                             !isQualified
                               ? 'bg-slate-100 border-slate-200 opacity-80'
                               : timer.activeRound === 'part2'
@@ -823,7 +1109,7 @@ export function TournamentView({
                         >
                           <label
                             htmlFor={`p2-${entry.id}`}
-                            className={`text-[11px] font-semibold whitespace-nowrap ${
+                            className={`text-[10px] sm:text-[11px] font-semibold whitespace-nowrap ${
                               !isQualified ? 'text-slate-400' : 'text-sky-900'
                             }`}
                           >
@@ -839,7 +1125,7 @@ export function TournamentView({
                               onChangeValue={(nextVal) =>
                                 onUpdateSongs(entry.id, 'part2Songs', nextVal)
                               }
-                              className="w-20 min-h-[34px] text-center font-mono tabular-nums text-sm font-bold text-slate-900 bg-white border border-sky-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed"
+                              className="w-[68px] sm:w-[74px] min-h-[30px] text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 bg-white border border-sky-200 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed"
                             />
                           ) : (
                             <SongCountInput
@@ -851,7 +1137,7 @@ export function TournamentView({
                               onChangeValue={(nextVal) =>
                                 onUpdateSongs(entry.id, 'part2Songs', nextVal)
                               }
-                              className="w-16 sm:w-14 min-h-[34px] text-center font-mono tabular-nums text-sm font-bold text-slate-900 bg-white border border-sky-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed"
+                              className="w-14 min-h-[30px] text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 bg-white border border-sky-200 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed"
                             />
                           )}
                         </div>
@@ -862,7 +1148,7 @@ export function TournamentView({
                           type="button"
                           onClick={() => onRemoveBirdFromStage(currentStage.id, bird.id)}
                           aria-label={`Remover ${bird.name} da etapa`}
-                          className="hidden sm:inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          className="hidden sm:inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -876,10 +1162,10 @@ export function TournamentView({
         </div>
       ) : (
         /* Classificação e Desempate */
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {/* Tiebreak Rule & Mode Panel */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 space-y-2.5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
                   Classificação e Desempate
@@ -892,11 +1178,11 @@ export function TournamentView({
               </div>
 
               {!readOnly && (
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80 self-start">
+                <div className="grid grid-cols-2 sm:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 w-full sm:w-auto self-start">
                   <button
                     type="button"
                     onClick={() => onSetTiebreakMode(currentStage.id, 'manual')}
-                    className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       currentStage.tiebreakMode === 'manual'
                         ? 'bg-white text-slate-900 shadow-xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
@@ -907,7 +1193,7 @@ export function TournamentView({
                   <button
                     type="button"
                     onClick={() => onSetTiebreakMode(currentStage.id, 'shared')}
-                    className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       currentStage.tiebreakMode === 'shared'
                         ? 'bg-white text-slate-900 shadow-xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1060,7 +1346,7 @@ export function TournamentView({
               type="button"
               onClick={handleExportStageCsv}
               disabled={filteredStageRanking.length === 0}
-              className="min-h-[38px] px-3 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>CSV</span>
@@ -1068,7 +1354,7 @@ export function TournamentView({
           </div>
 
           {pendingPart1Count > 0 && (
-            <div className="flex items-center gap-2 px-3 py-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl">
+            <div className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
               <span>
                 {pendingPart1Count}{' '}
@@ -1082,23 +1368,23 @@ export function TournamentView({
 
           {/* Stage Ranking Table */}
           {filteredStageRanking.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-600">
+            <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs sm:text-sm text-slate-600">
               {qualifiedStageRanking.length === 0 && stageRanking.length > 0
                 ? `Nenhuma ave possui marcação válida nos ${part1Minutes}m ainda. Registre pelo menos os ${part1Minutes}m na aba Contagem para pontuar.`
                 : 'Nenhum competidor encontrado para esta seleção.'}
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                      <th className="py-2.5 px-3 w-16">Pos.</th>
-                      <th className="py-2.5 px-3">Ave</th>
-                      <th className="py-2.5 px-3 hidden lg:table-cell">Proprietário</th>
-                      <th className="py-2.5 px-3 text-right">{part1Minutes}m</th>
-                      <th className="py-2.5 px-3 text-right">{part2Minutes}m</th>
-                      <th className="py-2.5 px-3 text-right">Pontos</th>
+                    <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                      <th className="py-2 px-2.5 w-14">Pos.</th>
+                      <th className="py-2 px-2.5">Ave</th>
+                      <th className="py-2 px-2.5 hidden lg:table-cell">Proprietário</th>
+                      <th className="py-2 px-2.5 text-right">{part1Minutes}m</th>
+                      <th className="py-2 px-2.5 text-right">{part2Minutes}m</th>
+                      <th className="py-2 px-2.5 text-right">Pontos</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
@@ -1107,7 +1393,7 @@ export function TournamentView({
                         key={row.entry.id}
                         className="hover:bg-slate-50/70 transition-colors"
                       >
-                        <td className="py-2 px-3 font-mono tabular-nums font-bold text-slate-900">
+                        <td className="py-1.5 px-2.5 font-mono tabular-nums font-bold text-slate-900">
                           {row.entry.part1Songs >= minPart1ToScore ? `${row.position}º` : '—'}
                           {memberFilter !== 'all' && row.entry.part1Songs >= minPart1ToScore && (
                             <span className="ml-1 text-[11px] font-normal text-slate-400">
@@ -1115,7 +1401,7 @@ export function TournamentView({
                             </span>
                           )}
                         </td>
-                        <td className="py-2 px-3 font-semibold text-slate-900">
+                        <td className="py-1.5 px-2.5 font-semibold text-slate-900">
                           {row.bird.name}
                           {row.isTied && (
                             <span className="ml-1.5 text-[11px] font-normal text-amber-700">
@@ -1126,17 +1412,17 @@ export function TournamentView({
                             {row.bird.ownerName}
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-slate-700 hidden lg:table-cell">
+                        <td className="py-1.5 px-2.5 text-slate-700 hidden lg:table-cell">
                           {row.bird.ownerName}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
+                        <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
                           {formatScoreValue(row.entry.part1Songs, modality)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                        <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-semibold text-slate-900">
                           {formatScoreValue(row.entry.part2Songs, modality)}
                         </td>
                         <td
-                          className={`py-2 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
+                          className={`py-1.5 px-2.5 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
                             row.entry.part1Songs >= minPart1ToScore
                               ? 'text-red-600'
                               : 'text-slate-400 font-normal'
@@ -1152,11 +1438,11 @@ export function TournamentView({
 
               <ul className="sm:hidden divide-y divide-slate-100">
                 {filteredStageRanking.map((row, idx) => (
-                  <li key={row.entry.id} className="px-3 py-2.5 space-y-1">
+                  <li key={row.entry.id} className="px-2.5 py-2 space-y-1">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-baseline gap-2 min-w-0">
                         <span
-                          className={`font-mono tabular-nums text-base font-bold shrink-0 ${
+                          className={`font-mono tabular-nums text-sm font-bold shrink-0 ${
                             row.entry.part1Songs >= minPart1ToScore
                               ? 'text-slate-900'
                               : 'text-slate-400'
@@ -1165,7 +1451,7 @@ export function TournamentView({
                           {row.entry.part1Songs >= minPart1ToScore ? `${row.position}º` : '—'}
                         </span>
                         <div className="min-w-0">
-                          <p className="font-display text-sm font-bold text-slate-900 truncate">
+                          <p className="font-display text-xs font-bold text-slate-900 truncate">
                             {row.bird.name}
                           </p>
                           <p className="text-[11px] text-slate-600 truncate">
@@ -1176,7 +1462,7 @@ export function TournamentView({
 
                       <div className="text-right shrink-0">
                         <span
-                          className={`font-mono tabular-nums text-sm font-bold ${
+                          className={`font-mono tabular-nums text-xs font-bold ${
                             row.entry.part1Songs >= minPart1ToScore
                               ? 'text-red-600'
                               : 'text-slate-400 font-normal'
@@ -1226,13 +1512,13 @@ export function TournamentView({
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4"
         >
           <div className="w-full sm:max-w-lg max-h-[85vh] flex flex-col bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xl">
-            <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 shrink-0" />
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div className="sm:hidden w-10 h-1 bg-slate-300 rounded-full mx-auto mt-2.5 shrink-0" />
+            <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
-                <h2 className="font-display text-base font-bold text-slate-900">
+                <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
                   Inscrever Aves — Etapa {String(currentStage.stageNumber).padStart(2, '0')}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-[11px] text-slate-500">
                   {availableBirdsToEnroll.length}{' '}
                   {availableBirdsToEnroll.length === 1
                     ? 'ave disponível'
@@ -1243,98 +1529,389 @@ export function TournamentView({
                 type="button"
                 onClick={() => setEnrollDrawerOpen(false)}
                 aria-label="Fechar inscrição"
-                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-3 border-b border-slate-100 space-y-2.5 shrink-0">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={enrollSearch}
-                  onChange={(e) => setEnrollSearch(e.target.value)}
-                  placeholder="Buscar ave por nome ou proprietário..."
-                  className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
-                />
+            <div className="p-2.5 border-b border-slate-100 space-y-2 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={enrollSearch}
+                    onChange={(e) => setEnrollSearch(e.target.value)}
+                    placeholder="Buscar ave ou proprietário..."
+                    className="w-full min-h-[34px] pl-8 pr-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (newBirdFormOpen) {
+                      setNewBirdFormOpen(false);
+                      setNewBirdError(null);
+                    } else {
+                      openNewBirdModal(enrollSearch.trim());
+                    }
+                  }}
+                  className={`min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    newBirdFormOpen
+                      ? 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{newBirdFormOpen ? 'Fechar Cadastro' : 'Nova Ave'}</span>
+                </button>
               </div>
 
-              {availableBirdsToEnroll.length > 0 && (
-                <p className="text-[11px] text-slate-600">
-                  Numeração das estacas definida automaticamente pela entrada de cada ave (próxima:{' '}
-                  <strong className="font-mono text-slate-900">#{nextStakeSuggestion}</strong>).
+              {newBirdFormOpen && (
+                <div className="p-2.5 bg-slate-50 border border-emerald-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">
+                      Cadastrar Nova Ave
+                    </h3>
+                    <span className="text-[11px] text-slate-500">
+                      Sugestão livre: <strong className="font-mono text-slate-800">#{nextStakeSuggestion}</strong>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        htmlFor="torneio-new-bird-name"
+                        className="block text-[11px] font-semibold text-slate-700 mb-0.5"
+                      >
+                        Nome da Ave *
+                      </label>
+                      <input
+                        id="torneio-new-bird-name"
+                        type="text"
+                        value={newBirdName}
+                        onChange={(e) => {
+                          setNewBirdName(e.target.value);
+                          setConfirmNewBirdSameName(false);
+                          if (newBirdError) setNewBirdError(null);
+                        }}
+                        placeholder="Ex: Relâmpago"
+                        className="w-full min-h-[34px] px-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="torneio-new-bird-owner"
+                        className="block text-[11px] font-semibold text-slate-700 mb-0.5"
+                      >
+                        Proprietário *
+                      </label>
+                      <input
+                        id="torneio-new-bird-owner"
+                        type="text"
+                        value={newBirdOwner}
+                        onChange={(e) => {
+                          setNewBirdOwner(e.target.value);
+                          if (newBirdError) setNewBirdError(null);
+                        }}
+                        placeholder="Nome do criador"
+                        className="w-full min-h-[34px] px-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1 p-0.5 bg-white border border-slate-200 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setNewBirdIsMember(true)}
+                        className={`min-h-[28px] px-2.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          newBirdIsMember
+                            ? 'bg-emerald-700 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Sócio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewBirdIsMember(false)}
+                        className={`min-h-[28px] px-2.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          !newBirdIsMember
+                            ? 'bg-slate-800 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Não sócio
+                      </button>
+                    </div>
+
+                    <div
+                      className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg border ${
+                        newBirdStake.trim() && usedStakeSet.has(newBirdStake.trim().toUpperCase())
+                          ? 'bg-amber-100 border-amber-500'
+                          : 'bg-yellow-50 border-yellow-300'
+                      }`}
+                    >
+                      <label
+                        htmlFor="torneio-new-bird-stake"
+                        className="text-[11px] font-semibold text-yellow-900 select-none"
+                      >
+                        Estaca *
+                      </label>
+                      <input
+                        id="torneio-new-bird-stake"
+                        type="text"
+                        inputMode="text"
+                        maxLength={10}
+                        value={newBirdStake}
+                        onChange={(e) => {
+                          setNewBirdStake(e.target.value.toUpperCase());
+                          if (newBirdError) setNewBirdError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSaveNewBird(true);
+                          }
+                        }}
+                        placeholder="Nº"
+                        className="w-12 min-h-[28px] text-center font-mono tabular-nums text-xs font-bold uppercase bg-white border border-yellow-300 text-slate-900 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                      />
+                    </div>
+                  </div>
+
+                  {newBirdStake.trim() !== '' &&
+                    usedStakeSet.has(newBirdStake.trim().toUpperCase()) && (
+                      <p className="text-[11px] font-medium text-amber-800">
+                        A estaca #{newBirdStake.trim().toUpperCase()} já está em uso nesta etapa.
+                      </p>
+                    )}
+
+                  {newBirdSameNameMatches.length > 0 && (
+                    <label className="flex items-start gap-2 p-2 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={confirmNewBirdSameName}
+                        onChange={(e) => {
+                          setConfirmNewBirdSameName(e.target.checked);
+                          if (e.target.checked && newBirdError) setNewBirdError(null);
+                        }}
+                        className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                      />
+                      <span>
+                        Já existe ave chamada <strong>{newBirdName.trim()}</strong> (
+                        {newBirdSameNameMatches.map((b) => b.ownerName).join(', ')}). Confirmar novo cadastro mesmo assim.
+                      </span>
+                    </label>
+                  )}
+
+                  {newBirdError && (
+                    <p className="text-xs font-medium text-red-600">{newBirdError}</p>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveNewBird(false)}
+                      className="min-h-[32px] px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    >
+                      Só Cadastrar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveNewBird(true)}
+                      className="min-h-[32px] px-3 py-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                    >
+                      Cadastrar e Inscrever
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!newBirdFormOpen && availableBirdsToEnroll.length > 0 && (
+                <p className="text-[11px] text-slate-600 leading-snug">
+                  Digite a estaca ao lado da ave e clique em <strong className="text-slate-800">Inscrever</strong> (livre: <strong className="font-mono text-slate-900">#{nextStakeSuggestion}</strong>).
                 </p>
               )}
 
-              {availableBirdsToEnroll.length > 1 && (
+              {!newBirdFormOpen && availableBirdsToEnroll.length > 1 && (
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
                     onEnrollMultipleBirds(
                       currentStage.id,
-                      availableBirdsToEnroll.map((b) => b.id)
-                    )
-                  }
-                  className="w-full min-h-[38px] px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors cursor-pointer"
+                      availableBirdsToEnroll.map((b) => b.id),
+                      enrollStakeByBird
+                    );
+                    setEnrollStakeByBird({});
+                    setEnrollStakeMissingBirdId(null);
+                  }}
+                  className="w-full min-h-[34px] px-3 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors cursor-pointer"
                 >
-                  Inscrever todas as {availableBirdsToEnroll.length} aves por ordem de entrada
+                  Inscrever todas as {availableBirdsToEnroll.length} aves (estacas automáticas)
                 </button>
               )}
             </div>
 
             <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
               {birds.length === 0 ? (
-                <div className="p-6 text-center">
-                  <p className="text-sm text-slate-600">
+                <div className="p-5 text-center space-y-2.5">
+                  <p className="text-xs sm:text-sm text-slate-600">
                     Nenhuma ave cadastrada no sistema ainda.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEnrollDrawerOpen(false);
-                      onGoToBirds();
-                    }}
-                    className="mt-3 min-h-[40px] px-4 py-2 text-sm font-semibold text-white bg-emerald-700 rounded-xl cursor-pointer"
-                  >
-                    Ir para Cadastro de Aves
-                  </button>
-                </div>
-              ) : availableBirdsToEnroll.length === 0 ? (
-                <div className="p-6 text-center text-sm text-slate-500">
-                  Todas as aves correspondentes já estão inscritas nesta etapa.
-                </div>
-              ) : (
-                availableBirdsToEnroll.map((bird) => (
-                  <div
-                    key={bird.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-sm text-slate-900 truncate inline-flex items-center gap-1.5 max-w-full">
-                        <span className="truncate">{bird.name}</span>
-                        {duplicateNameKeys.has(normalizeBirdName(bird.name)) && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 rounded-md shrink-0">
-                            Mesmo nome
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-slate-500 truncate">
-                        <span>{bird.ownerName}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span>{bird.isMember ? 'Sócio' : 'Não sócio'}</span>
-                      </p>
-                    </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onEnrollBird(currentStage.id, bird.id)}
-                      className="min-h-[36px] px-3 py-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={() => openNewBirdModal(enrollSearch.trim())}
+                      className="min-h-[36px] px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
                     >
-                      Inscrever
+                      <Plus className="w-4 h-4" />
+                      <span>Cadastrar Ave Agora</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEnrollDrawerOpen(false);
+                        onGoToBirds();
+                      }}
+                      className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    >
+                      Ir para Aves
                     </button>
                   </div>
-                ))
+                </div>
+              ) : availableBirdsToEnroll.length === 0 ? (
+                <div className="p-5 text-center space-y-2">
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    {enrollSearch.trim()
+                      ? `Nenhuma ave disponível encontrada para "${enrollSearch.trim()}".`
+                      : 'Todas as aves cadastradas já estão inscritas nesta etapa.'}
+                  </p>
+                  {!newBirdFormOpen && (
+                    <button
+                      type="button"
+                      onClick={() => openNewBirdModal(enrollSearch.trim())}
+                      className="min-h-[34px] px-3 py-1 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>
+                        {enrollSearch.trim()
+                          ? `Cadastrar "${enrollSearch.trim()}"`
+                          : 'Cadastrar Nova Ave'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                availableBirdsToEnroll.map((bird) => {
+                  const draftStake = enrollStakeByBird[bird.id] ?? '';
+                  const normalizedDraft = draftStake.trim().toUpperCase();
+                  const isDraftDup =
+                    normalizedDraft !== '' && usedStakeSet.has(normalizedDraft);
+                  const isMissingStake =
+                    enrollStakeMissingBirdId === bird.id && normalizedDraft === '';
+                  return (
+                    <div
+                      key={bird.id}
+                      className="px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-xs sm:text-sm text-slate-900 truncate inline-flex items-center gap-1.5 max-w-full">
+                          <span className="truncate">{bird.name}</span>
+                          {duplicateNameKeys.has(normalizeBirdName(bird.name)) && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 rounded-md shrink-0">
+                              Mesmo nome
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          <span>{bird.ownerName}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{bird.isMember ? 'Sócio' : 'Não sócio'}</span>
+                        </p>
+                        {isMissingStake && (
+                          <p className="text-[11px] font-medium text-red-600 mt-0.5">
+                            Informe o nº da estaca ao lado antes de inscrever.
+                          </p>
+                        )}
+                        {isDraftDup && (
+                          <p className="text-[11px] font-medium text-amber-700 mt-0.5">
+                            Estaca #{normalizedDraft} já está em uso nesta etapa.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div
+                          title={
+                            isDraftDup
+                              ? `A estaca #${normalizedDraft} já está em uso nesta etapa`
+                              : 'Informe o número da estaca para inscrever'
+                          }
+                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg border ${
+                            isMissingStake
+                              ? 'bg-red-50 border-red-400'
+                              : isDraftDup
+                                ? 'bg-amber-100 border-amber-500'
+                                : 'bg-yellow-50 border-yellow-300'
+                          }`}
+                        >
+                          <label
+                            htmlFor={`enroll-stake-${bird.id}`}
+                            className={`text-[10px] font-semibold select-none ${
+                              isMissingStake ? 'text-red-800' : 'text-yellow-900'
+                            }`}
+                          >
+                            Est.
+                          </label>
+                          <input
+                            id={`enroll-stake-${bird.id}`}
+                            type="text"
+                            inputMode="text"
+                            maxLength={10}
+                            value={draftStake}
+                            onChange={(e) => {
+                              const nextVal = e.target.value.toUpperCase();
+                              if (enrollStakeMissingBirdId === bird.id && nextVal.trim() !== '') {
+                                setEnrollStakeMissingBirdId(null);
+                              }
+                              setEnrollStakeByBird((prev) => ({
+                                ...prev,
+                                [bird.id]: nextVal,
+                              }));
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleEnrollWithStake(bird.id);
+                              }
+                            }}
+                            placeholder="Nº"
+                            aria-label={`Número da estaca para inscrever ${bird.name}`}
+                            className={`w-11 min-h-[28px] text-center font-mono tabular-nums text-xs font-bold uppercase rounded-md border focus:outline-none focus:ring-2 ${
+                              isMissingStake
+                                ? 'bg-white border-red-400 text-red-900 focus:ring-red-500'
+                                : isDraftDup
+                                  ? 'bg-white border-amber-400 text-amber-900 focus:ring-amber-600'
+                                  : 'bg-white border-yellow-300 text-slate-900 focus:ring-yellow-500'
+                            }`}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleEnrollWithStake(bird.id)}
+                          className="min-h-[32px] px-2.5 py-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Inscrever
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>

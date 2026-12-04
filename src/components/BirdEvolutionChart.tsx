@@ -233,23 +233,23 @@ export function BirdEvolutionChart({
   return (
     <section
       aria-label="Evolução da pontuação por ave"
-      className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-3 print:break-inside-avoid"
+      className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5 print:break-inside-avoid"
     >
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
         <div className="flex items-start gap-2 min-w-0">
           <TrendingUp className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
           <div className="min-w-0">
-            <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
+            <h2 className="font-display text-sm font-bold text-slate-900">
               Evolução da Pontuação por Etapa
             </h2>
-            <p className="text-xs text-slate-500">
-              Selecione uma ave para acompanhar o desempenho etapa a etapa na temporada.
+            <p className="text-[11px] text-slate-500">
+              Acompanhe o desempenho da ave etapa a etapa na temporada.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
-          <div className="min-w-0 sm:w-64">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 shrink-0">
+          <div className="min-w-0 sm:w-60">
             <label htmlFor="evolution-bird-select" className="sr-only">
               Selecionar ave para gráfico de evolução
             </label>
@@ -257,7 +257,7 @@ export function BirdEvolutionChart({
               id="evolution-bird-select"
               value={selectedBirdId}
               onChange={(e) => setSelectedBirdId(e.target.value)}
-              className="w-full min-h-[38px] px-2.5 py-1 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+              className="w-full min-h-[34px] px-2.5 py-1 text-xs font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
             >
               {orderedBirds.map((bird) => {
                 const row = generalRanking.find((r) => r.bird.id === bird.id);
@@ -272,11 +272,11 @@ export function BirdEvolutionChart({
             </select>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-xl border border-slate-200/80 self-start sm:self-auto">
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/80">
             <button
               type="button"
               onClick={() => setMetric('stage')}
-              className={`min-h-[34px] px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+              className={`min-h-[32px] px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                 metric === 'stage'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -287,7 +287,7 @@ export function BirdEvolutionChart({
             <button
               type="button"
               onClick={() => setMetric('cumulative')}
-              className={`min-h-[34px] px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+              className={`min-h-[32px] px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                 metric === 'cumulative'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -301,10 +301,10 @@ export function BirdEvolutionChart({
 
       {/* Selected Bird Summary Strip */}
       {selectedBird && (
-        <div className="grid grid-cols-3 gap-2 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2 text-xs">
+        <div className="grid grid-cols-3 gap-2 bg-slate-50 border border-slate-200/70 rounded-xl px-2.5 py-1.5 text-xs">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              Ave Selecionada
+              Ave
             </p>
             <p className="font-display font-bold text-slate-900 truncate">
               {selectedBird.name}
@@ -318,7 +318,7 @@ export function BirdEvolutionChart({
             <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
               Melhor Etapa
             </p>
-            <p className="font-mono tabular-nums text-sm font-bold text-slate-900">
+            <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900">
               {summaryStats.bestStagePoints} pts
             </p>
             <p className="text-[11px] font-mono tabular-nums text-slate-500">
@@ -328,9 +328,9 @@ export function BirdEvolutionChart({
 
           <div className="text-right">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              Total Acumulado
+              Acumulado
             </p>
-            <p className="font-mono tabular-nums text-sm font-bold text-emerald-800">
+            <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-800">
               {summaryStats.totalPoints} pts
             </p>
           </div>
@@ -338,7 +338,7 @@ export function BirdEvolutionChart({
       )}
 
       {/* Recharts Line Chart */}
-      <div className="w-full min-w-0 h-[230px] sm:h-[250px]">
+      <div className="w-full min-w-0 h-[185px] sm:h-[215px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
             data={chartData}

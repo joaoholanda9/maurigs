@@ -1,5 +1,9 @@
-import { jsPDF } from 'jspdf';
+import { GState, jsPDF } from 'jspdf';
 import type { BirdModality } from '../types/championship';
+import {
+  CANARIO_WATERMARK_URL,
+  loadEnhancedWatermarkCanvas,
+} from './reportCanvasHelpers';
 import {
   formatAverageScoreValue,
   formatDatePtBr,
@@ -326,7 +330,7 @@ export async function exportBirdStatsToPng(
 
       ctx.fillStyle = kpi.accent;
       ctx.font = '700 20px Tahoma, Verdana, Geneva, sans-serif';
-      ctx.fillText(fitText(ctx, kpi.value, kpiW - 28), kx + 14, y + 58);
+      ctx.fillText(fitText(ctx, kpi.value, kpiW - 28), kx + 14, y + 60);
     });
 
     y += summaryBlockHeight + sectionGap;
@@ -563,15 +567,29 @@ export async function exportBirdStatsToPdf(
   data: BirdStatsExportData
 ): Promise<void> {
   const isTimeModality = isTimeScoredModality(data.modality);
+  const isCanarioModality = data.modality === 'Canário-da-Terra';
   const p1Min = data.part1Minutes ?? 10;
   const p2Min = data.part2Minutes ?? 15;
-  const loadedLogo = data.eventLogoDataUrl
-    ? await loadImageElement(data.eventLogoDataUrl)
-    : null;
+  const [loadedLogo, canarioWatermark] = await Promise.all([
+    data.eventLogoDataUrl
+      ? loadImageElement(data.eventLogoDataUrl)
+      : Promise.resolve(null),
+    isCanarioModality
+      ? loadEnhancedWatermarkCanvas(CANARIO_WATERMARK_URL, [234, 179, 8], 0.54)
+      : Promise.resolve(null),
+  ]);
   const pdfLogoDataUrl =
     loadedLogo && loadedLogo.naturalWidth > 0 && loadedLogo.naturalHeight > 0
       ? imageToPngDataUrl(loadedLogo, 480)
       : null;
+  let canarioWatermarkPdfDataUrl: string | null = null;
+  if (canarioWatermark) {
+    try {
+      canarioWatermarkPdfDataUrl = canarioWatermark.toDataURL('image/png');
+    } catch {
+      canarioWatermarkPdfDataUrl = null;
+    }
+  }
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -583,6 +601,28 @@ export async function exportBirdStatsToPdf(
   const pageH = doc.internal.pageSize.getHeight(); // 297
   const marginX = 12;
   const contentW = pageW - marginX * 2; // 186
+
+  const drawPdfCanarioWatermark = () => {
+    if (!isCanarioModality || !canarioWatermarkPdfDataUrl || !canarioWatermark) return;
+    const targetSize = 116;
+    const wmScale = Math.min(
+      targetSize / canarioWatermark.width,
+      targetSize / canarioWatermark.height
+    );
+    const wmW = canarioWatermark.width * wmScale;
+    const wmH = canarioWatermark.height * wmScale;
+    doc.saveGraphicsState();
+    doc.setGState(new GState({ opacity: 0.24 }));
+    doc.addImage(
+      canarioWatermarkPdfDataUrl,
+      'PNG',
+      pageW / 2 - wmW / 2,
+      pageH * 0.58 - wmH / 2,
+      wmW,
+      wmH
+    );
+    doc.restoreGraphicsState();
+  };
 
   // Top emerald accent bar
   doc.setFillColor(4, 120, 87);
@@ -618,7 +658,7 @@ export async function exportBirdStatsToPdf(
   }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(isCanarioModality ? 9 : 8);
   doc.setTextColor(6, 95, 70);
   doc.text(
     `${data.championshipName.toUpperCase()} · TEMPORADA ${data.seasonYear}`,
@@ -627,12 +667,12 @@ export async function exportBirdStatsToPdf(
   );
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
+  doc.setFontSize(isCanarioModality ? 18 : 16);
   doc.setTextColor(15, 23, 42);
   doc.text(data.birdName, textStartX, y + 11.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(isCanarioModality ? 10 : 9);
   doc.setTextColor(51, 65, 85);
   doc.text(
     `Proprietário: ${data.ownerName} · ${data.isMember ? 'Sócio' : 'Não sócio'}`,
@@ -780,10 +820,12 @@ export async function exportBirdStatsToPdf(
 
   // Stage-by-Stage Table
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(isCanarioModality ? 10.5 : 9);
   doc.setTextColor(15, 23, 42);
   doc.text('HISTÓRICO COMPLETO ETAPA POR ETAPA', marginX, y);
   y += 3.5;
+
+  drawPdfCanarioWatermark();
 
   const pdfCols = [
     { label: 'Etapa', width: 56, align: 'left' as const },
@@ -797,11 +839,19 @@ export async function exportBirdStatsToPdf(
   ];
 
   const drawTableHeader = (topY: number) => {
-    doc.setFillColor(209, 250, 229);
-    doc.rect(marginX, topY, contentW, 7.5, 'F');
+    if (isCanarioModality) {
+      doc.saveGraphicsState();
+      doc.setGState(new GState({ opacity: 0.78 }));
+      doc.setFillColor(209, 250, 229);
+      doc.rect(marginX, topY, contentW, 7.5, 'F');
+      doc.restoreGraphicsState();
+    } else {
+      doc.setFillColor(209, 250, 229);
+      doc.rect(marginX, topY, contentW, 7.5, 'F');
+    }
     let cx = marginX;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(isCanarioModality ? 8.5 : 7.5);
     doc.setTextColor(6, 78, 59);
     for (const col of pdfCols) {
       if (col.align === 'right') {
@@ -816,10 +866,10 @@ export async function exportBirdStatsToPdf(
 
   y = drawTableHeader(y);
 
-  const rowH = 7.2;
+  const rowH = isCanarioModality ? 8 : 7.2;
   if (data.stageRows.length === 0) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(isCanarioModality ? 9.5 : 8.5);
     doc.setTextColor(100, 116, 139);
     doc.text('Nenhuma etapa cadastrada na temporada.', pageW / 2, y + 6, {
       align: 'center',
@@ -831,9 +881,10 @@ export async function exportBirdStatsToPdf(
         doc.addPage();
         doc.setFillColor(4, 120, 87);
         doc.rect(0, 0, pageW, 3, 'F');
+        drawPdfCanarioWatermark();
         y = 12;
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
+        doc.setFontSize(isCanarioModality ? 10 : 9);
         doc.setTextColor(6, 95, 70);
         doc.text(
           `${data.birdName} — Continuação do Histórico`,
@@ -844,6 +895,10 @@ export async function exportBirdStatsToPdf(
         y = drawTableHeader(y);
       }
 
+      if (isCanarioModality) {
+        doc.saveGraphicsState();
+        doc.setGState(new GState({ opacity: 0.65 }));
+      }
       if (row.participated) {
         if (rIdx % 2 === 0) {
           doc.setFillColor(236, 253, 245);
@@ -854,6 +909,9 @@ export async function exportBirdStatsToPdf(
         doc.setFillColor(248, 250, 252);
       }
       doc.rect(marginX, y, contentW, rowH, 'F');
+      if (isCanarioModality) {
+        doc.restoreGraphicsState();
+      }
 
       doc.setDrawColor(209, 250, 229);
       doc.setLineWidth(0.2);
@@ -901,11 +959,11 @@ export async function exportBirdStatsToPdf(
           else doc.setTextColor(148, 163, 184);
         }
 
-        doc.setFontSize(7.5);
+        doc.setFontSize(isCanarioModality ? 8.5 : 7.5);
         if (col.align === 'right') {
-          doc.text(text, cx + col.width - 2, y + 4.9, { align: 'right' });
+          doc.text(text, cx + col.width - 2, y + (isCanarioModality ? 5.3 : 4.9), { align: 'right' });
         } else {
-          doc.text(text, cx + 2, y + 4.9);
+          doc.text(text, cx + 2, y + (isCanarioModality ? 5.3 : 4.9));
         }
         cx += col.width;
       });

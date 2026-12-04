@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+import { GState, jsPDF } from 'jspdf';
 import type { BirdModality } from '../types/championship';
 import { buildCertificateBackdropDataUrl } from './certificateBackdrop';
 import { loadTrimmedPresidentSignature } from './certificateSignature';
@@ -6,10 +6,30 @@ import { trimTransparentImageCanvas } from './reportCanvasHelpers';
 import { formatScoreValue, isTimeScoredModality } from './scoring';
 
 export const TRINCA_CERT_WATERMARK_URL = '/assets/aistudio/Trinca.Fundo_64444362.png';
+export const TRINCA_CERT_TEMPLATE_URL =
+  '/assets/aistudio/trinca_cert_template.jpg';
+export const COLEIRO_CERT_TEMPLATE_URL =
+  '/assets/aistudio/coleiro_cert_template.jpg';
 export const COLEIRO_CERT_WATERMARK_URL =
-  '/assets/aistudio/Coleiro.Fundo__1__549372e9.png';
+  '/assets/aistudio/Coleiro.Fundo__2__eab72727.png';
 export const CANARIO_CERT_WATERMARK_URL =
   '/assets/aistudio/CT.Fundo_69dfbb88.png';
+export const CANARIO_CERT_TEMPLATE_URL =
+  '/assets/aistudio/canario_cert_template.jpg';
+export const BICUDO_CERT_WATERMARK_URL =
+  '/assets/aistudio/Bicudo.FundoT_36f8af7e.jpg';
+export const BICUDO_CERT_TEMPLATE_URL =
+  '/assets/aistudio/bicudo_cert_template.jpg';
+
+export function getCustomSealCertificateTemplateUrl(
+  modality?: BirdModality
+): string | null {
+  if (modality === 'Coleiro') return COLEIRO_CERT_TEMPLATE_URL;
+  if (modality === 'Trinca-Ferro') return TRINCA_CERT_TEMPLATE_URL;
+  if (modality === 'Bicudo') return BICUDO_CERT_TEMPLATE_URL;
+  if (modality === 'Canário-da-Terra') return CANARIO_CERT_TEMPLATE_URL;
+  return null;
+}
 
 export function getCertificateCustomWatermarkUrl(
   modality?: BirdModality
@@ -17,7 +37,175 @@ export function getCertificateCustomWatermarkUrl(
   if (modality === 'Trinca-Ferro') return TRINCA_CERT_WATERMARK_URL;
   if (modality === 'Coleiro') return COLEIRO_CERT_WATERMARK_URL;
   if (modality === 'Canário-da-Terra') return CANARIO_CERT_WATERMARK_URL;
+  if (modality === 'Bicudo') return BICUDO_CERT_WATERMARK_URL;
   return null;
+}
+
+export function prepareCertificateWatermarkCanvas(
+  img: HTMLImageElement
+): HTMLCanvasElement | HTMLImageElement {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  if (!w || !h) return img;
+
+  try {
+    const scanCanvas = document.createElement('canvas');
+    scanCanvas.width = w;
+    scanCanvas.height = h;
+    const sctx = scanCanvas.getContext('2d');
+    if (!sctx) return img;
+
+    sctx.clearRect(0, 0, w, h);
+    sctx.drawImage(img, 0, 0, w, h);
+    const imgData = sctx.getImageData(0, 0, w, h);
+    const { data } = imgData;
+
+    // Check if image already carries transparency (e.g. PNG watermarks)
+    let hasTransparency = false;
+    for (let i = 3; i < data.length; i += 16) {
+      if (data[i] < 245) {
+        hasTransparency = true;
+        break;
+      }
+    }
+    if (hasTransparency) {
+      return trimTransparentImageCanvas(img);
+    }
+
+    // Opaque parchment/paper background removal (e.g. Bicudo JPEG):
+    // Estimate local parchment RGB & luma on a 32x32 grid via 85th-percentile sample.
+    const cell = 32;
+    const gx = Math.ceil(w / cell);
+    const gy = Math.ceil(h / cell);
+    const bgRGrid = new Float32Array(gx * gy);
+    const bgGGrid = new Float32Array(gx * gy);
+    const bgBGrid = new Float32Array(gx * gy);
+    const bgLGrid = new Float32Array(gx * gy);
+
+    for (let cy = 0; cy < gy; cy++) {
+      const y0 = cy * cell;
+      const y1 = Math.min(h, y0 + cell);
+      for (let cx = 0; cx < gx; cx++) {
+        const x0 = cx * cell;
+        const x1 = Math.min(w, x0 + cell);
+        const samples: Array<{ l: number; r: number; g: number; b: number }> = [];
+        for (let y = y0; y < y1; y += 2) {
+          const rowOff = y * w * 4;
+          for (let x = x0; x < x1; x += 2) {
+            const idx = rowOff + x * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            samples.push({ l: 0.299 * r + 0.587 * g + 0.114 * b, r, g, b });
+          }
+        }
+        samples.sort((a, b) => a.l - b.l);
+        const pick = samples[Math.floor(samples.length * 0.85)] ?? {
+          l: 245,
+          r: 245,
+          g: 242,
+          b: 232,
+        };
+        const gIdx = cy * gx + cx;
+        bgRGrid[gIdx] = pick.r;
+        bgGGrid[gIdx] = pick.g;
+        bgBGrid[gIdx] = pick.b;
+        bgLGrid[gIdx] = pick.l;
+      }
+    }
+
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < h; y++) {
+      const fy = Math.max(0, Math.min(gy - 1.001, y / cell - 0.5));
+      const iy = Math.floor(fy);
+      const iy1 = Math.min(gy - 1, iy + 1);
+      const ty = fy - iy;
+      const rowOff = y * w * 4;
+
+      for (let x = 0; x < w; x++) {
+        const fx = Math.max(0, Math.min(gx - 1.001, x / cell - 0.5));
+        const ix = Math.floor(fx);
+        const ix1 = Math.min(gx - 1, ix + 1);
+        const tx = fx - ix;
+
+        const w00 = (1 - tx) * (1 - ty);
+        const w10 = tx * (1 - ty);
+        const w01 = (1 - tx) * ty;
+        const w11 = tx * ty;
+
+        const i00 = iy * gx + ix;
+        const i10 = iy * gx + ix1;
+        const i01 = iy1 * gx + ix;
+        const i11 = iy1 * gx + ix1;
+
+        const bgL =
+          bgLGrid[i00] * w00 + bgLGrid[i10] * w10 + bgLGrid[i01] * w01 + bgLGrid[i11] * w11;
+
+        const idx = rowOff + x * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const diff = bgL - luma;
+
+        if (diff <= 10.5) {
+          data[idx] = 0;
+          data[idx + 1] = 0;
+          data[idx + 2] = 0;
+          data[idx + 3] = 0;
+          continue;
+        }
+
+        const bgR =
+          bgRGrid[i00] * w00 + bgRGrid[i10] * w10 + bgRGrid[i01] * w01 + bgRGrid[i11] * w11;
+        const bgG =
+          bgGGrid[i00] * w00 + bgGGrid[i10] * w10 + bgGGrid[i01] * w01 + bgGGrid[i11] * w11;
+        const bgB =
+          bgBGrid[i00] * w00 + bgBGrid[i10] * w10 + bgBGrid[i01] * w01 + bgBGrid[i11] * w11;
+
+        const norm = Math.min(1, (diff - 10.5) / 118);
+        const a = Math.pow(norm, 0.88);
+        const alphaByte = Math.max(1, Math.min(255, Math.round(a * 255)));
+
+        data[idx] = Math.max(0, Math.min(255, Math.round((r - bgR * (1 - a)) / a)));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round((g - bgG * (1 - a)) / a)));
+        data[idx + 2] = Math.max(0, Math.min(255, Math.round((b - bgB * (1 - a)) / a)));
+        data[idx + 3] = alphaByte;
+
+        if (alphaByte > 8) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    sctx.putImageData(imgData, 0, 0);
+    if (maxX < minX || maxY < minY) return scanCanvas;
+
+    const pad = 2;
+    const sx = Math.max(0, minX - pad);
+    const sy = Math.max(0, minY - pad);
+    const sw = Math.min(w - sx, maxX - minX + 1 + pad * 2);
+    const sh = Math.min(h - sy, maxY - minY + 1 + pad * 2);
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = sw;
+    outCanvas.height = sh;
+    const octx = outCanvas.getContext('2d');
+    if (!octx) return scanCanvas;
+
+    octx.clearRect(0, 0, sw, sh);
+    octx.drawImage(scanCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    return outCanvas;
+  } catch {
+    return trimTransparentImageCanvas(img);
+  }
 }
 
 export function getCertificateCustomBackgroundColor(
@@ -25,7 +213,32 @@ export function getCertificateCustomBackgroundColor(
 ): string | undefined {
   if (modality === 'Canário-da-Terra') return '#ffffe2';
   if (modality === 'Trinca-Ferro') return '#f3ffe4';
+  if (modality === 'Coleiro') return '#f0f0f0';
   return undefined;
+}
+
+export function hexToRgbTuple(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return [253, 250, 241];
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((v) => Number.isNaN(v))) return [253, 250, 241];
+  return [r, g, b];
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgbTuple(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function normalizeSingleLineAddress(address: string): string {
+  return address
+    .replace(/\r/g, '')
+    .replace(/\n+/g, ', ')
+    .replace(/\s*\|\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export interface CertificateData {
@@ -162,7 +375,7 @@ function drawCustomWatermarkOnCanvas(
   const drawY = (height - drawH) / 2;
 
   ctx.save();
-  ctx.globalAlpha = 0.78;
+  ctx.globalAlpha = 0.34;
   ctx.drawImage(wmSource, drawX, drawY, drawW, drawH);
   ctx.restore();
 }
@@ -190,7 +403,298 @@ function buildCompositeBackdropDataUrl(
   }
 }
 
+function drawColeiroGoldSealText(
+  ctx: CanvasRenderingContext2D,
+  position: number,
+  sealCx: number,
+  sealCy: number,
+  scale: number
+) {
+  const numStr = String(position);
+  const numFontPx = (numStr.length >= 2 ? 23 : 26) * scale;
+  const ordFontPx = (numStr.length >= 2 ? 14 : 15.5) * scale;
+  const labelFontPx = 13.5 * scale;
+  const fontFamily = 'Tahoma, Verdana, Geneva, sans-serif';
+
+  ctx.save();
+  ctx.textBaseline = 'alphabetic';
+
+  ctx.font = `700 ${numFontPx}px ${fontFamily}`;
+  const numW = ctx.measureText(numStr).width;
+  ctx.font = `700 ${ordFontPx}px ${fontFamily}`;
+  const ordW = ctx.measureText('º').width;
+  const gap = 1.5 * scale;
+  const totalW = numW + gap + ordW;
+  const startX = sealCx - totalW / 2;
+  const numBaselineY = sealCy - 1.5 * scale;
+  const ordBaselineY = numBaselineY - numFontPx * 0.34;
+
+  // Subtle light-gold highlight bevel underneath for stamped metallic finish
+  ctx.fillStyle = 'rgba(255, 243, 184, 0.58)';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${numFontPx}px ${fontFamily}`;
+  ctx.fillText(numStr, startX, numBaselineY + 1.2 * scale);
+  ctx.font = `700 ${ordFontPx}px ${fontFamily}`;
+  ctx.fillText('º', startX + numW + gap, ordBaselineY + 1.2 * scale);
+
+  ctx.textAlign = 'center';
+  ctx.font = `700 ${labelFontPx}px ${fontFamily}`;
+  ctx.fillText('LUGAR', sealCx, sealCy + 20 * scale + 1.1 * scale);
+
+  // Main warm engraved bronze text
+  ctx.fillStyle = '#7c500f';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${numFontPx}px ${fontFamily}`;
+  ctx.fillText(numStr, startX, numBaselineY);
+  ctx.font = `700 ${ordFontPx}px ${fontFamily}`;
+  ctx.fillText('º', startX + numW + gap, ordBaselineY);
+
+  ctx.textAlign = 'center';
+  ctx.font = `700 ${labelFontPx}px ${fontFamily}`;
+  ctx.fillText('LUGAR', sealCx, sealCy + 20 * scale);
+  ctx.restore();
+}
+
+async function renderCustomSealCertificateCanvas(
+  data: CertificateData,
+  templateUrl: string,
+  scale = 1.5
+): Promise<HTMLCanvasElement> {
+  const baseW = 1200;
+  const baseH = 896;
+  const width = Math.round(baseW * scale);
+  const height = Math.round(baseH * scale);
+
+  const sigAsset = await loadTrimmedPresidentSignature();
+  const [loadedTemplate, loadedSig] = await Promise.all([
+    loadImageElement(templateUrl),
+    sigAsset?.dataUrl ? loadImageElement(sigAsset.dataUrl) : Promise.resolve(null),
+  ]);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas não suportado neste navegador.');
+  }
+
+  ctx.fillStyle = '#fdfaf2';
+  ctx.fillRect(0, 0, width, height);
+
+  if (loadedTemplate && loadedTemplate.naturalWidth > 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.84;
+    ctx.drawImage(loadedTemplate, 0, 0, width, height);
+    ctx.restore();
+  }
+
+  const s = (v: number) => v * scale;
+  const centerX = width / 2;
+
+  // Soft ivory veil over central text area so flag/watermark stay gentle behind text
+  // while keeping top AOPE logo, outer borders, and bottom-right gold seal vivid.
+  ctx.save();
+  ctx.translate(centerX, s(385));
+  ctx.scale(s(480) / 100, s(225) / 100);
+  const textMist = ctx.createRadialGradient(0, 0, 0, 0, 0, 100);
+  textMist.addColorStop(0, 'rgba(253, 250, 242, 0.58)');
+  textMist.addColorStop(0.6, 'rgba(253, 250, 242, 0.36)');
+  textMist.addColorStop(1, 'rgba(253, 250, 242, 0)');
+  ctx.fillStyle = textMist;
+  ctx.beginPath();
+  ctx.arc(0, 0, 100, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Gentle ivory wash behind bottom-center signature and footer
+  ctx.save();
+  ctx.translate(centerX, s(800));
+  ctx.scale(s(260) / 100, s(72) / 100);
+  const sigMist = ctx.createRadialGradient(0, 0, 0, 0, 0, 100);
+  sigMist.addColorStop(0, 'rgba(253, 250, 242, 0.44)');
+  sigMist.addColorStop(0.65, 'rgba(253, 250, 242, 0.22)');
+  sigMist.addColorStop(1, 'rgba(253, 250, 242, 0)');
+  ctx.fillStyle = sigMist;
+  ctx.beginPath();
+  ctx.arc(0, 0, 100, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Brighten frosted metrics card interior for crisp contrast
+  ctx.save();
+  drawRoundedRect(ctx, s(115), s(456), s(970), s(160), s(16));
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.44)';
+  ctx.fill();
+  ctx.restore();
+
+  const fontFamily = 'Tahoma, Verdana, Geneva, sans-serif';
+  const stageCode = String(data.stageNumber).padStart(2, '0');
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+
+  // Championship Eyebrow
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 ${s(14.5)}px ${fontFamily}`;
+  const eyebrow = `${data.championshipName.toUpperCase()} · TEMPORADA ${data.seasonYear}`;
+  ctx.fillText(eyebrow, centerX, s(212), s(960));
+
+  // Main Certificate Title
+  ctx.save();
+  ctx.shadowColor = 'rgba(184, 134, 11, 0.28)';
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = s(1.5);
+  ctx.shadowBlur = s(2.5);
+  ctx.fillStyle = '#12402b';
+  ctx.font = `700 ${s(34)}px ${fontFamily}`;
+  ctx.fillText('CERTIFICADO DE PARTICIPAÇÃO', centerX, s(251));
+  ctx.restore();
+
+  // Intro line
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `italic 500 ${s(17.5)}px ${fontFamily}`;
+  ctx.fillText('Certificamos oficialmente que a ave competidora', centerX, s(305));
+
+  // Bird Name (auto-shrink if very long)
+  let birdFontSize = 40;
+  ctx.font = `700 ${s(birdFontSize)}px ${fontFamily}`;
+  while (birdFontSize > 24 && ctx.measureText(data.birdName).width > s(900)) {
+    birdFontSize -= 2;
+    ctx.font = `700 ${s(birdFontSize)}px ${fontFamily}`;
+  }
+  ctx.fillStyle = '#113d29';
+  ctx.fillText(data.birdName, centerX, s(352));
+
+  // Owner line
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 ${s(17.5)}px ${fontFamily}`;
+  ctx.fillText(`Proprietário: ${data.ownerName}`, centerX, s(385), s(920));
+
+  // Participation statement
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `italic 400 ${s(16.5)}px ${fontFamily}`;
+  const statement = `participou da Etapa ${stageCode} ${data.stageName}.`;
+  const stmtLines = wrapCanvasText(ctx, statement, s(900));
+  let stmtY = s(420);
+  for (const line of stmtLines.slice(0, 2)) {
+    ctx.fillText(line, centerX, stmtY);
+    stmtY += s(21);
+  }
+
+  // Inside Frosted Glass Box (x: 114..1086, y: 455..617)
+  const boxX = s(114);
+  const boxW = s(972);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 ${s(16.5)}px ${fontFamily}`;
+  ctx.fillText(
+    `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    centerX,
+    s(489)
+  );
+
+  const singleLineAddress = normalizeSingleLineAddress(data.stageAddress);
+  if (singleLineAddress) {
+    ctx.fillStyle = '#1e293b';
+    let addrFontPx = 14;
+    const maxAddrW = boxW - s(48);
+    ctx.font = `400 ${s(addrFontPx)}px ${fontFamily}`;
+    while (addrFontPx > 8.5 && ctx.measureText(singleLineAddress).width > maxAddrW) {
+      addrFontPx -= 0.5;
+      ctx.font = `400 ${s(addrFontPx)}px ${fontFamily}`;
+    }
+    ctx.fillText(singleLineAddress, centerX, s(513), maxAddrW);
+  }
+
+  // 4 Metrics Columns
+  const isTimeModality = isTimeScoredModality(data.modality);
+  const cols = [
+    { label: 'COLOCAÇÃO', value: `${data.position}º Lugar`, color: '#0f172a' },
+    { label: 'PONTUAÇÃO', value: `${data.points} pts`, color: '#1b5e20' },
+    {
+      label: isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN',
+      value: formatScoreValue(data.part1Songs, data.modality),
+      color: '#0f172a',
+    },
+    {
+      label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
+      value: formatScoreValue(data.part2Songs, data.modality),
+      color: '#0c4a6e',
+    },
+  ];
+  const colW = boxW / cols.length;
+  cols.forEach((col, idx) => {
+    const colCenter = boxX + colW * idx + colW / 2;
+    ctx.fillStyle = '#334155';
+    ctx.font = `600 ${s(12)}px ${fontFamily}`;
+    ctx.fillText(col.label, colCenter, s(560));
+
+    ctx.fillStyle = col.color;
+    ctx.font = `700 ${s(25)}px ${fontFamily}`;
+    ctx.fillText(col.value, colCenter, s(595));
+  });
+
+  // Bottom Signature & Footer
+  if (loadedSig && loadedSig.naturalWidth > 0 && loadedSig.naturalHeight > 0) {
+    const sigMaxW = s(190);
+    const sigMaxH = s(76);
+    const sigScale = Math.min(
+      sigMaxW / loadedSig.naturalWidth,
+      sigMaxH / loadedSig.naturalHeight
+    );
+    const drawW = loadedSig.naturalWidth * sigScale;
+    const drawH = loadedSig.naturalHeight * sigScale;
+    ctx.drawImage(
+      loadedSig,
+      centerX - drawW / 2,
+      s(806) - drawH,
+      drawW,
+      drawH
+    );
+  }
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 ${s(15.5)}px ${fontFamily}`;
+  ctx.fillText('Presidente AOPE', centerX, s(830));
+
+  ctx.fillStyle = '#1e293b';
+  ctx.font = `400 ${s(11.5)}px ${fontFamily}`;
+  ctx.fillText(
+    `Emitido em ${data.issuedAtText} · Canto & Fibra · Documento Oficial`,
+    centerX,
+    s(849)
+  );
+
+  // Bottom-Right Gold Rosette Seal (1º .. 30º LUGAR)
+  drawColeiroGoldSealText(ctx, data.position, s(1030.5), s(711), scale);
+
+  return canvas;
+}
+
 export async function exportCertificateToPng(data: CertificateData): Promise<void> {
+  const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(data.modality);
+  if (customSealTemplateUrl) {
+    const canvas = await renderCustomSealCertificateCanvas(data, customSealTemplateUrl, 1.5);
+    await new Promise<void>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          reject(new Error('Não foi possível gerar a imagem do certificado.'));
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', buildCertificateFilename(data, 'png'));
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        resolve();
+      }, 'image/png');
+    });
+    return;
+  }
+
   const customWatermarkUrl = getCertificateCustomWatermarkUrl(data.modality);
   const customBackgroundColor = getCertificateCustomBackgroundColor(data.modality);
   const backdropUrl = buildCertificateBackdropDataUrl(
@@ -200,21 +704,25 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     customBackgroundColor
   );
   const sigAsset = await loadTrimmedPresidentSignature();
-  const [loadedLogo, loadedBackdrop, loadedSig, loadedCustomWatermark] =
-    await Promise.all([
-      data.eventLogoDataUrl
-        ? loadImageElement(data.eventLogoDataUrl)
-        : Promise.resolve(null),
-      loadImageElement(backdropUrl),
-      sigAsset?.dataUrl ? loadImageElement(sigAsset.dataUrl) : Promise.resolve(null),
-      customWatermarkUrl
-        ? loadImageElement(customWatermarkUrl)
-        : Promise.resolve(null),
-    ]);
+  const [
+    loadedLogo,
+    loadedBackdrop,
+    loadedSig,
+    loadedCustomWatermark,
+  ] = await Promise.all([
+    data.eventLogoDataUrl
+      ? loadImageElement(data.eventLogoDataUrl)
+      : Promise.resolve(null),
+    loadImageElement(backdropUrl),
+    sigAsset?.dataUrl ? loadImageElement(sigAsset.dataUrl) : Promise.resolve(null),
+    customWatermarkUrl
+      ? loadImageElement(customWatermarkUrl)
+      : Promise.resolve(null),
+  ]);
 
   const trimmedCustomWatermark =
     customWatermarkUrl && loadedCustomWatermark && loadedCustomWatermark.naturalWidth > 0
-      ? trimTransparentImageCanvas(loadedCustomWatermark)
+      ? prepareCertificateWatermarkCanvas(loadedCustomWatermark)
       : null;
 
   await new Promise<void>((resolve, reject) => {
@@ -385,7 +893,9 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 8;
     drawRoundedRect(ctx, boxX, y, boxW, boxH, 20);
-    ctx.fillStyle = 'rgba(253, 250, 241, 0.78)';
+    ctx.fillStyle = customBackgroundColor
+      ? hexToRgba(customBackgroundColor, 0.88)
+      : 'rgba(253, 250, 241, 0.88)';
     ctx.fill();
     ctx.restore();
 
@@ -403,10 +913,28 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
       y + 42
     );
 
-    ctx.fillStyle = '#475569';
-    ctx.font = '400 18px Tahoma, Verdana, Geneva, sans-serif';
-    const addrLines = wrapCanvasText(ctx, data.stageAddress, boxW - 80);
-    ctx.fillText(addrLines[0] ?? '', centerX, y + 74);
+    const singleLineAddress = normalizeSingleLineAddress(data.stageAddress);
+    if (singleLineAddress) {
+      ctx.fillStyle = '#475569';
+      let addrFontPx = 18;
+      const maxAddrW = boxW - 44;
+      ctx.font = `400 ${addrFontPx}px Tahoma, Verdana, Geneva, sans-serif`;
+      while (addrFontPx > 10 && ctx.measureText(singleLineAddress).width > maxAddrW) {
+        addrFontPx -= 0.5;
+        ctx.font = `400 ${addrFontPx}px Tahoma, Verdana, Geneva, sans-serif`;
+      }
+      const measuredAddrW = ctx.measureText(singleLineAddress).width;
+      if (measuredAddrW > maxAddrW && measuredAddrW > 0) {
+        const scaleX = maxAddrW / measuredAddrW;
+        ctx.save();
+        ctx.translate(centerX, y + 74);
+        ctx.scale(scaleX, 1);
+        ctx.fillText(singleLineAddress, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(singleLineAddress, centerX, y + 74);
+      }
+    }
 
     // Subtle Gold Divider inside card
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
@@ -476,6 +1004,7 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
       sigTextY + 24
     );
 
+
     canvas.toBlob((blob) => {
       if (!blob) {
         reject(new Error('Não foi possível gerar a imagem do certificado.'));
@@ -495,6 +1024,29 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
 }
 
 export async function exportCertificateToPdf(data: CertificateData): Promise<void> {
+  const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(data.modality);
+  if (customSealTemplateUrl) {
+    const canvas = await renderCustomSealCertificateCanvas(data, customSealTemplateUrl, 1.5);
+    const imgDataUrl = canvas.toDataURL('image/png');
+    const doc = new jsPDF({
+      orientation: 'landscape',
+      unit: 'mm',
+      format: 'a4',
+    });
+    const pageW = doc.internal.pageSize.getWidth(); // 297
+    const pageH = doc.internal.pageSize.getHeight(); // 210
+    const imgRatio = canvas.width / canvas.height;
+    const drawH = pageH;
+    const drawW = drawH * imgRatio;
+    const offsetX = (pageW - drawW) / 2;
+
+    doc.setFillColor(245, 239, 224);
+    doc.rect(0, 0, pageW, pageH, 'F');
+    doc.addImage(imgDataUrl, 'PNG', offsetX, 0, drawW, drawH);
+    doc.save(buildCertificateFilename(data, 'pdf'));
+    return;
+  }
+
   const customWatermarkUrl = getCertificateCustomWatermarkUrl(data.modality);
   const customBackgroundColor = getCertificateCustomBackgroundColor(data.modality);
   const backdropUrl = buildCertificateBackdropDataUrl(
@@ -503,21 +1055,25 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
     !customWatermarkUrl,
     customBackgroundColor
   );
-  const [loadedLogo, loadedBackdrop, sigAsset, loadedCustomWatermark] =
-    await Promise.all([
-      data.eventLogoDataUrl
-        ? loadImageElement(data.eventLogoDataUrl)
-        : Promise.resolve(null),
-      loadImageElement(backdropUrl),
-      loadTrimmedPresidentSignature(),
-      customWatermarkUrl
-        ? loadImageElement(customWatermarkUrl)
-        : Promise.resolve(null),
-    ]);
+  const [
+    loadedLogo,
+    loadedBackdrop,
+    sigAsset,
+    loadedCustomWatermark,
+  ] = await Promise.all([
+    data.eventLogoDataUrl
+      ? loadImageElement(data.eventLogoDataUrl)
+      : Promise.resolve(null),
+    loadImageElement(backdropUrl),
+    loadTrimmedPresidentSignature(),
+    customWatermarkUrl
+      ? loadImageElement(customWatermarkUrl)
+      : Promise.resolve(null),
+  ]);
 
   const trimmedCustomWatermark =
     customWatermarkUrl && loadedCustomWatermark && loadedCustomWatermark.naturalWidth > 0
-      ? trimTransparentImageCanvas(loadedCustomWatermark)
+      ? prepareCertificateWatermarkCanvas(loadedCustomWatermark)
       : null;
 
   const pdfLogoDataUrl =
@@ -546,10 +1102,9 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   if (pdfBackdropDataUrl) {
     doc.addImage(pdfBackdropDataUrl, 'PNG', 0, 0, width, height);
   } else {
-    if (customBackgroundColor === '#ffffe2') {
-      doc.setFillColor(255, 255, 226);
-    } else if (customBackgroundColor === '#f3ffe4') {
-      doc.setFillColor(243, 255, 228);
+    if (customBackgroundColor) {
+      const [bgR, bgG, bgB] = hexToRgbTuple(customBackgroundColor);
+      doc.setFillColor(bgR, bgG, bgB);
     } else {
       doc.setFillColor(250, 246, 236);
     }
@@ -672,13 +1227,22 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   const boxH = 38;
 
   // Soft shadow underneath card
-  doc.setFillColor(225, 220, 204);
+  doc.saveGraphicsState();
+  doc.setGState(new GState({ opacity: 0.08 }));
+  doc.setFillColor(20, 69, 47);
   doc.roundedRect(boxX + 0.6, y + 0.9, boxW, boxH, 3.2, 3.2, 'F');
+  doc.restoreGraphicsState();
 
-  doc.setFillColor(253, 250, 241);
+  const [cardR, cardG, cardB] = hexToRgbTuple(customBackgroundColor ?? '#fdfaf1');
+  doc.saveGraphicsState();
+  doc.setGState(new GState({ opacity: 0.88 }));
+  doc.setFillColor(cardR, cardG, cardB);
+  doc.roundedRect(boxX, y, boxW, boxH, 3.2, 3.2, 'F');
+  doc.restoreGraphicsState();
+
   doc.setDrawColor(197, 155, 39);
   doc.setLineWidth(0.35);
-  doc.roundedRect(boxX, y, boxW, boxH, 3.2, 3.2, 'FD');
+  doc.roundedRect(boxX, y, boxW, boxH, 3.2, 3.2, 'D');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
@@ -690,11 +1254,19 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
     { align: 'center' }
   );
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(71, 85, 105);
-  const addrLines = doc.splitTextToSize(data.stageAddress, boxW - 16) as string[];
-  doc.text(addrLines[0] ?? '', centerX, y + 12.8, { align: 'center' });
+  const singleLineAddress = normalizeSingleLineAddress(data.stageAddress);
+  if (singleLineAddress) {
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    let addrFontPt = 8.2;
+    const maxPdfAddrW = boxW - 10;
+    doc.setFontSize(addrFontPt);
+    while (addrFontPt > 4.8 && doc.getTextWidth(singleLineAddress) > maxPdfAddrW) {
+      addrFontPt -= 0.2;
+      doc.setFontSize(addrFontPt);
+    }
+    doc.text(singleLineAddress, centerX, y + 12.8, { align: 'center' });
+  }
 
   doc.setDrawColor(212, 175, 55);
   doc.setLineWidth(0.25);
@@ -761,6 +1333,7 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
     sigTextY + 4.8,
     { align: 'center' }
   );
+
 
   doc.save(buildCertificateFilename(data, 'pdf'));
 }

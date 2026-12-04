@@ -133,16 +133,16 @@ export function StageStopwatch({ timer }: StageStopwatchProps) {
   return (
     <section
       aria-label="Cronômetro oficial da etapa"
-      className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4"
+      className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3"
     >
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
         {/* Preset Selector + Status */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+          <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/80">
             <button
               type="button"
               onClick={() => timer.selectRound('part1')}
-              className={`min-h-[36px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 timer.activeRound === 'part1'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -153,7 +153,7 @@ export function StageStopwatch({ timer }: StageStopwatchProps) {
             <button
               type="button"
               onClick={() => timer.selectRound('part2')}
-              className={`min-h-[36px] px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 timer.activeRound === 'part2'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -169,7 +169,7 @@ export function StageStopwatch({ timer }: StageStopwatchProps) {
             aria-label={
               timer.soundEnabled ? 'Desativar alerta sonoro' : 'Ativar alerta sonoro'
             }
-            className="min-h-[36px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+            className="min-h-[32px] px-2 py-1 inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
             {timer.soundEnabled ? (
               <>
@@ -186,10 +186,10 @@ export function StageStopwatch({ timer }: StageStopwatchProps) {
         </div>
 
         {/* Countdown Display + Controls */}
-        <div className="flex items-center justify-between md:justify-end gap-3 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-          <div className="flex items-baseline gap-2">
+        <div className="flex items-center justify-between md:justify-end gap-2.5 pt-1.5 md:pt-0 border-t md:border-t-0 border-slate-100">
+          <div className="flex items-baseline gap-1.5">
             <span
-              className={`font-mono tabular-nums text-2xl sm:text-3xl font-bold tracking-tight ${
+              className={`font-mono tabular-nums text-xl sm:text-2xl font-bold tracking-tight ${
                 timer.isFinished
                   ? 'text-amber-700'
                   : timer.isRunning
@@ -212,7 +212,7 @@ export function StageStopwatch({ timer }: StageStopwatchProps) {
             <button
               type="button"
               onClick={timer.toggleRun}
-              className={`min-h-[40px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] ${
+              className={`min-h-[36px] px-3 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] ${
                 timer.isRunning
                   ? 'bg-amber-600 hover:bg-amber-700 text-white'
                   : 'bg-emerald-700 hover:bg-emerald-800 text-white'
@@ -235,16 +235,16 @@ export function StageStopwatch({ timer }: StageStopwatchProps) {
               type="button"
               onClick={timer.resetTimer}
               aria-label="Zerar cronômetro"
-              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </div>
 
       {/* Progress Track */}
-      <div className="mt-2.5 h-1 w-full bg-slate-100 rounded-full overflow-hidden">
+      <div className="mt-2 h-1 w-full bg-slate-100 rounded-full overflow-hidden">
         <div
           className={`h-full transition-all duration-300 ${
             timer.isFinished ? 'bg-amber-600' : 'bg-emerald-700'
@@ -335,17 +335,17 @@ export function JudgeFocusModal({
       }
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xl">
+      <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xl">
         {/* Drag handle mobile */}
-        <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3" />
+        <div className="sm:hidden w-9 h-1 bg-slate-300 rounded-full mx-auto mt-2" />
 
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-base font-bold text-slate-900">
+            <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
               {isTimeModality ? 'Mesa de Marcação (0:00.0)' : 'Mesa de Contagem'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-[11px] text-slate-500">
               Competidor {currentIndex + 1} de {items.length}
             </p>
           </div>
@@ -354,15 +354,15 @@ export function JudgeFocusModal({
             type="button"
             onClick={onClose}
             aria-label="Fechar mesa de contagem"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className="p-3.5 sm:p-4 space-y-3.5">
           {/* Compact Synchronized Timer */}
-          <div className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -416,21 +416,21 @@ export function JudgeFocusModal({
           </div>
 
           {/* Active Bird Switcher */}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={handlePrev}
               aria-label="Ave anterior"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
             >
-              <ChevronLeft className="w-5 h-5" />
+              <ChevronLeft className="w-4 h-4" />
             </button>
 
             <div className="text-center min-w-0 flex-1">
-              <p className="font-display text-lg font-bold text-slate-900 truncate">
+              <p className="font-display text-base font-bold text-slate-900 truncate">
                 {current.bird.name}
               </p>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-[11px] text-slate-500 truncate">
                 <span className="font-mono font-medium text-slate-700">
                   {current.entry.stakeNumber
                     ? `Estaca ${current.entry.stakeNumber}`
@@ -445,32 +445,32 @@ export function JudgeFocusModal({
               type="button"
               onClick={handleNext}
               aria-label="Próxima ave"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
             >
-              <ChevronRight className="w-5 h-5" />
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
           {/* Big Score Readout + Editable Value */}
-          <div className="text-center py-2">
-            <p className="text-xs font-medium text-slate-500">
+          <div className="text-center py-1">
+            <p className="text-[11px] font-medium text-slate-500">
               {timer.activeRound === 'part1'
                 ? `1ª Parte (Classificatória · ${timer.part1Minutes} min)`
                 : `2ª Parte (Final · ${timer.part2Minutes} min)`}
             </p>
             {isPart2Locked && (
-              <p className="mt-2 inline-block px-3 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-900">
+              <p className="mt-1.5 inline-block px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900">
                 Registre primeiro os {timer.part1Minutes} min para liberar e validar os {timer.part2Minutes} min.
               </p>
             )}
             {isTimeModality ? (
-              <div className="mt-2 flex items-center justify-center gap-2.5">
+              <div className="mt-1.5 flex items-center justify-center gap-2">
                 <button
                   type="button"
                   disabled={isPart2Locked}
                   onClick={() => onIncrement(current.entry.id, field, -1)}
                   aria-label="Remover 0.1 segundo"
-                  className="min-h-[48px] min-w-[56px] px-2.5 rounded-xl border border-slate-200 text-sm font-mono font-semibold text-slate-700 hover:bg-slate-100 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed transition-transform cursor-pointer"
+                  className="min-h-[42px] min-w-[50px] px-2 rounded-lg border border-slate-200 text-xs font-mono font-semibold text-slate-700 hover:bg-slate-100 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed transition-transform cursor-pointer"
                 >
                   -0.1s
                 </button>
@@ -482,7 +482,7 @@ export function JudgeFocusModal({
                   onChangeValue={(nextTenths) =>
                     onUpdateExact(current.entry.id, field, nextTenths)
                   }
-                  className="w-36 h-16 text-center font-mono tabular-nums text-3xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-32 h-14 text-center font-mono tabular-nums text-2xl sm:text-3xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 />
 
                 <button
@@ -490,19 +490,19 @@ export function JudgeFocusModal({
                   disabled={isPart2Locked}
                   onClick={() => onIncrement(current.entry.id, field, 1)}
                   aria-label="Adicionar 0.1 segundo"
-                  className="min-h-[48px] min-w-[56px] px-2.5 rounded-xl border border-slate-200 text-sm font-mono font-semibold text-slate-700 hover:bg-slate-100 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed transition-transform cursor-pointer"
+                  className="min-h-[42px] min-w-[50px] px-2 rounded-lg border border-slate-200 text-xs font-mono font-semibold text-slate-700 hover:bg-slate-100 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed transition-transform cursor-pointer"
                 >
                   +0.1s
                 </button>
               </div>
             ) : (
-              <div className="mt-2 flex items-center justify-center gap-3">
+              <div className="mt-1.5 flex items-center justify-center gap-2.5">
                 <button
                   type="button"
                   disabled={isPart2Locked}
                   onClick={() => onIncrement(current.entry.id, field, -1)}
                   aria-label="Remover 1 canto"
-                  className="min-h-[48px] min-w-[56px] px-3 rounded-xl border border-slate-200 text-base font-semibold text-slate-700 hover:bg-slate-100 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed transition-transform cursor-pointer"
+                  className="min-h-[42px] min-w-[50px] px-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-100 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed transition-transform cursor-pointer"
                 >
                   -1
                 </button>
@@ -517,10 +517,10 @@ export function JudgeFocusModal({
                   onChange={(e) =>
                     onUpdateExact(current.entry.id, field, Number(e.target.value))
                   }
-                  className="w-28 h-16 text-center font-mono tabular-nums text-4xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-24 h-14 text-center font-mono tabular-nums text-3xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 />
 
-                <span className="text-xs text-slate-500 text-left leading-tight w-14">
+                <span className="text-xs text-slate-500 text-left leading-tight w-12">
                   cantos
                 </span>
               </div>
@@ -533,7 +533,7 @@ export function JudgeFocusModal({
               type="button"
               disabled={isPart2Locked}
               onClick={() => setIsTimingBird((prev) => !prev)}
-              className={`w-full min-h-[84px] rounded-2xl active:scale-[0.98] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-display text-xl sm:text-2xl font-bold tracking-tight transition-all cursor-pointer shadow-sm inline-flex items-center justify-center gap-2.5 ${
+              className={`w-full min-h-[68px] rounded-xl active:scale-[0.98] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-display text-lg sm:text-xl font-bold tracking-tight transition-all cursor-pointer shadow-sm inline-flex items-center justify-center gap-2 ${
                 isTimingBird
                   ? 'bg-amber-600 hover:bg-amber-700'
                   : 'bg-emerald-700 hover:bg-emerald-800'
@@ -541,12 +541,12 @@ export function JudgeFocusModal({
             >
               {isTimingBird ? (
                 <>
-                  <Pause className="w-6 h-6" />
+                  <Pause className="w-5 h-5" />
                   <span>Pausar Marcação</span>
                 </>
               ) : (
                 <>
-                  <Play className="w-6 h-6" />
+                  <Play className="w-5 h-5" />
                   <span>Iniciar Marcação (0:00.0)</span>
                 </>
               )}
@@ -556,7 +556,7 @@ export function JudgeFocusModal({
               type="button"
               disabled={isPart2Locked}
               onClick={() => onIncrement(current.entry.id, field, 1)}
-              className="w-full min-h-[84px] rounded-2xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-display text-2xl font-bold tracking-tight transition-all cursor-pointer shadow-sm"
+              className="w-full min-h-[68px] rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-display text-xl font-bold tracking-tight transition-all cursor-pointer shadow-sm"
             >
               +1 Canto
             </button>

@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import defaultAopeLogo from '../assets/aope-logo.svg';
 import type { BirdModality } from '../types/championship';
+import { renderCanarioPosterPng } from './canarioReportLayout';
 import { renderColeiroPosterPng } from './coleiroReportLayout';
 import { renderTrincaPosterPng } from './trincaReportLayout';
 import {
@@ -507,6 +508,7 @@ export async function exportReportToPng({
   const isColeiroModality =
     !modality || modality === 'Coleiro' || modality === 'Papa-Capim';
   const isTrincaModality = modality === 'Trinca-Ferro';
+  const isCanarioModality = modality === 'Canário-da-Terra';
   const resolvedLocation =
     stageLocation?.trim() ||
     infoBlocks.find((b) => b.label === 'Local')?.value?.trim() ||
@@ -517,7 +519,7 @@ export async function exportReportToPng({
       !isDefaultAope && eventLogoDataUrl
         ? loadImageElement(eventLogoDataUrl)
         : Promise.resolve(null),
-      isColeiroModality || isTrincaModality
+      isColeiroModality || isTrincaModality || isCanarioModality
         ? Promise.resolve(null)
         : loadTransparentWatermarkCanvas(WATERMARK_IMAGE_URL),
       loadWhitePresidentSignatureCanvas(),
@@ -543,6 +545,24 @@ export async function exportReportToPng({
 
   if (isTrincaModality) {
     return renderTrincaPosterPng({
+      filename,
+      championshipName,
+      seasonYear,
+      modality,
+      reportTitle,
+      stageHighlight,
+      resolvedLocation,
+      issuedAtText,
+      isDefaultAope,
+      loadedCustomLogo,
+      whiteSignatureCanvas,
+      columns,
+      rows,
+    });
+  }
+
+  if (isCanarioModality) {
+    return renderCanarioPosterPng({
       filename,
       championshipName,
       seasonYear,
@@ -925,7 +945,7 @@ export async function exportReportToPng({
       const wmY = tableTop + watermarkAreaH * 0.5 - wmH / 2;
 
       ctx.save();
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = isCanarioModality ? 0.22 : 0.28;
       ctx.drawImage(watermarkCanvas, wmX, wmY, wmW, wmH);
       ctx.restore();
     }
@@ -1074,7 +1094,17 @@ export async function exportReportToPng({
                 : podiumTier === 'bronze'
                   ? '#fdba74'
                   : '#4ade80';
-          drawAutoFittedCellText(ctx, valStr, textX, textY, cw - 10, 15, 10, 0.96, 700);
+          drawAutoFittedCellText(
+            ctx,
+            valStr,
+            textX,
+            textY,
+            cw - 10,
+            15,
+            10,
+            0.96,
+            700
+          );
         } else if (col.emphasis === 'emerald') {
           ctx.fillStyle =
             podiumTier === 'gold'
@@ -1084,7 +1114,17 @@ export async function exportReportToPng({
                 : podiumTier === 'bronze'
                   ? '#fed7aa'
                   : '#ffffff';
-          drawAutoFittedCellText(ctx, valStr, textX, textY, cw - 12, 15.5, 10, 0.96, 700);
+          drawAutoFittedCellText(
+            ctx,
+            valStr,
+            textX,
+            textY,
+            cw - 12,
+            15.5,
+            10,
+            0.96,
+            700
+          );
         } else if (col.emphasis === 'bold') {
           ctx.fillStyle =
             podiumTier === 'gold'
@@ -1094,7 +1134,17 @@ export async function exportReportToPng({
                 : podiumTier === 'bronze'
                   ? '#fff7ed'
                   : '#ffffff';
-          drawAutoFittedCellText(ctx, valStr, textX, textY, cw - 12, 14.5, 9.5, 0.94, 700);
+          drawAutoFittedCellText(
+            ctx,
+            valStr,
+            textX,
+            textY,
+            cw - 12,
+            14.5,
+            9.5,
+            0.94,
+            700
+          );
         } else {
           ctx.fillStyle =
             podiumTier === 'gold'
@@ -1104,7 +1154,17 @@ export async function exportReportToPng({
                 : podiumTier === 'bronze'
                   ? '#ffedd5'
                   : '#f1f5f9';
-          drawAutoFittedCellText(ctx, valStr, textX, textY, cw - 12, 14, 9.5, 0.94, 700);
+          drawAutoFittedCellText(
+            ctx,
+            valStr,
+            textX,
+            textY,
+            cw - 12,
+            14,
+            9.5,
+            0.94,
+            700
+          );
         }
         ctx.restore();
 

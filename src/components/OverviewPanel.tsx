@@ -309,6 +309,49 @@ export function OverviewPanel({
     };
   }, [state.birds, state.stages, state.entries, championship.rules.minPart1ToScore]);
 
+  const best10mPerformance = useMemo(() => {
+    const birdMap = new Map(state.birds.map((b) => [b.id, b]));
+    const stageMap = new Map(state.stages.map((s) => [s.id, s]));
+
+    const validEntries = state.entries
+      .filter(
+        (entry) =>
+          entry.part1Songs > 0 &&
+          birdMap.has(entry.birdId) &&
+          stageMap.has(entry.stageId)
+      )
+      .map((entry) => ({
+        entry,
+        bird: birdMap.get(entry.birdId)!,
+        stage: stageMap.get(entry.stageId)!,
+      }));
+
+    if (validEntries.length === 0) return null;
+
+    validEntries.sort((a, b) => {
+      if (b.entry.part1Songs !== a.entry.part1Songs) {
+        return b.entry.part1Songs - a.entry.part1Songs;
+      }
+      if (b.entry.part2Songs !== a.entry.part2Songs) {
+        return b.entry.part2Songs - a.entry.part2Songs;
+      }
+      if (b.stage.stageNumber !== a.stage.stageNumber) {
+        return b.stage.stageNumber - a.stage.stageNumber;
+      }
+      return a.bird.name.localeCompare(b.bird.name, 'pt-BR');
+    });
+
+    const winner = validEntries[0];
+    const tiedAtMaxCount = validEntries.filter(
+      (item) => item.entry.part1Songs === winner.entry.part1Songs
+    ).length;
+
+    return {
+      ...winner,
+      tiedAtMaxCount,
+    };
+  }, [state.birds, state.stages, state.entries]);
+
   const handleExportBackup = (source: 'settings' | 'backup' = 'backup') => {
     const now = new Date();
     const datePart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
@@ -422,22 +465,22 @@ export function OverviewPanel({
   };
 
   return (
-    <div className="space-y-3.5 sm:space-y-4">
+    <div className="space-y-2.5 sm:space-y-3">
       {isClosed && (
         <div
           role="status"
-          className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-950"
+          className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950"
         >
-          <div className="flex items-start sm:items-center gap-2">
-            <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
-            <p>
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+            <p className="min-w-0">
               <strong>Campeonato Encerrado (Somente Leitura):</strong> Edições em etapas, aves e notas estão bloqueadas.
             </p>
           </div>
           <button
             type="button"
             onClick={onGoToHistory}
-            className="min-h-[36px] px-3 py-1 text-xs font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100 rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[34px] px-2.5 py-1 text-xs font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100 rounded-lg whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
           >
             Abrir Histórico / Encerrados
           </button>
@@ -445,66 +488,64 @@ export function OverviewPanel({
       )}
 
       {/* Primary Focal Anchor: Active / Spotlight Stage */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 max-w-2xl">
+      <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 max-w-2xl">
             {state.eventLogoDataUrl && (
               <img
                 src={state.eventLogoDataUrl}
                 alt={`Logotipo ${state.championshipName}`}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0"
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-contain bg-white border border-slate-200 p-0.5 shrink-0"
               />
             )}
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                <p className="font-semibold uppercase tracking-wide text-emerald-800 truncate">
                   {state.championshipName}
                 </p>
-                <span className="px-2 py-0.5 text-[10px] font-semibold rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900">
-                  {championship.modality}
+                <span className="font-semibold text-emerald-900">
+                  · {championship.modality}
                 </span>
                 <span
-                  className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border ${
-                    isClosed
-                      ? 'bg-slate-100 border-slate-300 text-slate-700'
-                      : 'bg-sky-50 border-sky-200 text-sky-900'
+                  className={`font-semibold ${
+                    isClosed ? 'text-slate-600' : 'text-sky-800'
                   }`}
                 >
-                  {championship.status}
+                  · {championship.status}
                 </span>
               </div>
-            <p className="text-xs font-medium text-slate-500">
-              Temporada {state.seasonYear}
-              <span aria-hidden="true"> · </span>
-              <span className="font-mono tabular-nums">
-                {state.stages.length}/{championship.plannedStages} etapas
-              </span>
-              <span aria-hidden="true"> · </span>
-              <span>
-                {championship.rules.part1Minutes}m / {championship.rules.part2Minutes}m · Pontuação{' '}
-                {championship.rules.scoringPositions} a 1 pt
-              </span>
-            </p>
-            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 text-balance">
-              {spotlightStage
-                ? `Etapa ${String(spotlightStage.stageNumber).padStart(2, '0')} — ${spotlightStage.name}`
-                : state.championshipName}
-            </h1>
-            {spotlightStage ? (
-              <p className="text-xs sm:text-sm text-slate-600">
-                <span className="font-mono tabular-nums font-medium text-slate-800">
-                  {formatDatePtBr(spotlightStage.date)}
-                </span>
-                <span aria-hidden="true"> · </span>
-                <span>{spotlightStage.address}</span>
+              <p className="text-[11px] font-medium text-slate-500">
+                Temporada {state.seasonYear}
                 <span aria-hidden="true"> · </span>
                 <span className="font-mono tabular-nums">
-                  {spotlightEnrolledCount} aves inscritas
+                  {state.stages.length}/{championship.plannedStages} etapas
+                </span>
+                <span aria-hidden="true"> · </span>
+                <span>
+                  {championship.rules.part1Minutes}m / {championship.rules.part2Minutes}m ·{' '}
+                  {championship.rules.scoringPositions} a 1 pt
                 </span>
               </p>
-            ) : (
-              <p className="text-xs sm:text-sm text-slate-600">
-                Cadastre as aves competidoras e crie a primeira etapa para iniciar a contagem dos torneios.
+              <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 text-balance leading-snug">
+                {spotlightStage
+                  ? `Etapa ${String(spotlightStage.stageNumber).padStart(2, '0')} — ${spotlightStage.name}`
+                  : state.championshipName}
+              </h1>
+              {spotlightStage ? (
+                <p className="text-xs text-slate-600">
+                  <span className="font-mono tabular-nums font-medium text-slate-800">
+                    {formatDatePtBr(spotlightStage.date)}
+                  </span>
+                  <span aria-hidden="true"> · </span>
+                  <span>{spotlightStage.address}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono tabular-nums">
+                    {spotlightEnrolledCount} aves inscritas
+                  </span>
+                </p>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  Cadastre as aves competidoras e crie a primeira etapa para iniciar a contagem dos torneios.
                 </p>
               )}
             </div>
@@ -520,7 +561,7 @@ export function OverviewPanel({
               aria-expanded={reminderPanelOpen}
               aria-label="Definir lembrete para a próxima etapa"
               title="Lembrete da próxima etapa"
-              className={`relative min-h-[44px] px-3 py-2 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
+              className={`relative min-h-[38px] px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isReminderAlertTriggered
                   ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
                   : reminder.enabled
@@ -529,11 +570,11 @@ export function OverviewPanel({
               }`}
             >
               {isReminderAlertTriggered ? (
-                <BellRing className="w-4 h-4 text-amber-600 shrink-0" />
+                <BellRing className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               ) : reminder.enabled ? (
-                <Bell className="w-4 h-4 text-emerald-700 shrink-0" />
+                <Bell className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               ) : (
-                <BellOff className="w-4 h-4 text-slate-500 shrink-0" />
+                <BellOff className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               )}
               <span className="font-mono tabular-nums">
                 {nextScheduledStage
@@ -543,7 +584,7 @@ export function OverviewPanel({
               {isReminderAlertTriggered && (
                 <span
                   aria-hidden="true"
-                  className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                  className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
                 />
               )}
             </button>
@@ -552,35 +593,35 @@ export function OverviewPanel({
               <button
                 type="button"
                 onClick={() => onOpenStageTournament(spotlightStage.id)}
-                className="flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 inline-flex items-center justify-center gap-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Abrir Mesa do Torneio</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onGoToStages}
-                className="flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 inline-flex items-center justify-center gap-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Cadastrar 1ª Etapa</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
         </div>
 
-        {/* Active Stage Reminder Banner (shown when reminder is active and upcoming stage exists) */}
+        {/* Active Stage Reminder Banner */}
         {reminder.enabled && nextScheduledStage && (
           <div
             role="status"
-            className={`rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            className={`rounded-xl border px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
               isReminderAlertTriggered
                 ? 'bg-amber-50/90 border-amber-300 text-amber-950'
                 : 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
             }`}
           >
-            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
               {isReminderAlertTriggered ? (
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
               ) : (
@@ -597,16 +638,16 @@ export function OverviewPanel({
                     isReminderAlertTriggered ? 'text-amber-900' : 'text-emerald-900/90'
                   }
                 >
-                  Data agendada:{' '}
+                  Data:{' '}
                   <span className="font-mono tabular-nums font-semibold">
                     {formatDatePtBr(nextScheduledStage.stage.date)}
                   </span>
                   <span aria-hidden="true"> · </span>
                   <span>
-                    Aviso configurado para{' '}
+                    Aviso:{' '}
                     <strong className="font-mono tabular-nums">
                       {reminder.daysBefore === 0
-                        ? 'o dia do evento'
+                        ? 'no dia do evento'
                         : `${reminder.daysBefore} ${
                             reminder.daysBefore === 1 ? 'dia' : 'dias'
                           } antes`}
@@ -618,7 +659,7 @@ export function OverviewPanel({
 
             <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
               <span
-                className={`font-mono tabular-nums text-xs sm:text-sm font-bold px-2.5 py-1 rounded-lg border ${
+                className={`font-mono tabular-nums text-xs font-bold px-2 py-0.5 rounded-lg border ${
                   isReminderAlertTriggered
                     ? 'bg-white border-amber-300 text-amber-900'
                     : 'bg-white border-emerald-200 text-emerald-900'
@@ -638,17 +679,17 @@ export function OverviewPanel({
           </div>
         )}
 
-        {/* Inline Reminder Configuration Panel (toggled via Alert / Bell Icon) */}
+        {/* Inline Reminder Configuration Panel */}
         {reminderPanelOpen && (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <BellRing className="w-4 h-4 text-emerald-700 shrink-0" />
                 <div className="min-w-0">
-                  <h2 className="font-display text-sm font-bold text-slate-900">
+                  <h2 className="font-display text-xs sm:text-sm font-bold text-slate-900">
                     Lembrete da Próxima Etapa
                   </h2>
-                  <p className="text-xs text-slate-600">
+                  <p className="text-[11px] text-slate-600">
                     {nextScheduledStage ? (
                       <>
                         Etapa{' '}
@@ -683,10 +724,10 @@ export function OverviewPanel({
 
             <form
               onSubmit={handleSaveReminder}
-              className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
             >
               <div className="sm:col-span-4">
-                <label className="flex items-center gap-2 min-h-[40px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl cursor-pointer select-none">
+                <label className="flex items-center gap-2 min-h-[36px] px-2.5 py-1 bg-white border border-slate-200 rounded-xl cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={reminderEnabledDraft}
@@ -705,7 +746,7 @@ export function OverviewPanel({
               <div className="sm:col-span-3">
                 <label
                   htmlFor="reminder-days-select"
-                  className="block text-[11px] font-semibold text-slate-600 mb-1"
+                  className="block text-[10px] font-semibold text-slate-600 mb-0.5"
                 >
                   Avisar a partir de
                 </label>
@@ -717,7 +758,7 @@ export function OverviewPanel({
                     setReminderFeedback(null);
                   }}
                   disabled={!reminderEnabledDraft}
-                  className="w-full min-h-[40px] px-2.5 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 cursor-pointer"
+                  className="w-full min-h-[36px] px-2 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-50 cursor-pointer"
                 >
                   <option value="0">No dia da etapa (0 dias)</option>
                   <option value="1">1 dia antes</option>
@@ -730,7 +771,7 @@ export function OverviewPanel({
               </div>
 
               <div className="sm:col-span-3">
-                <label className="flex items-center gap-2 min-h-[40px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl cursor-pointer select-none">
+                <label className="flex items-center gap-2 min-h-[36px] px-2.5 py-1 bg-white border border-slate-200 rounded-xl cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={browserNotifDraft}
@@ -750,7 +791,7 @@ export function OverviewPanel({
               <div className="sm:col-span-2">
                 <button
                   type="submit"
-                  className="w-full min-h-[40px] px-3 py-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[36px] px-3 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>Salvar</span>
@@ -766,14 +807,14 @@ export function OverviewPanel({
       </section>
 
       {/* 4-Column KPI Strip */}
-      <section aria-label="Resumo da temporada" className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
+      <section aria-label="Resumo da temporada" className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-2.5">
         <button
           type="button"
           onClick={onGoToBirds}
-          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-3 sm:p-4 transition-colors cursor-pointer"
+          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-2.5 sm:p-3 transition-colors cursor-pointer"
         >
-          <p className="text-[11px] sm:text-xs font-medium text-slate-500">Aves Cadastradas</p>
-          <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
+          <p className="text-[11px] font-medium text-slate-500">Aves Cadastradas</p>
+          <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-slate-900">
             {state.birds.length}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-600 font-mono tabular-nums truncate">
@@ -784,12 +825,12 @@ export function OverviewPanel({
         <button
           type="button"
           onClick={onGoToStages}
-          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-3 sm:p-4 transition-colors cursor-pointer"
+          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-2.5 sm:p-3 transition-colors cursor-pointer"
         >
-          <p className="text-[11px] sm:text-xs font-medium text-slate-500">Etapas do Ano</p>
-          <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
+          <p className="text-[11px] font-medium text-slate-500">Etapas do Ano</p>
+          <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-slate-900">
             {state.stages.length}
-            <span className="text-sm font-normal text-slate-400">
+            <span className="text-xs sm:text-sm font-normal text-slate-400">
               /{championship.plannedStages}
             </span>
           </p>
@@ -798,9 +839,9 @@ export function OverviewPanel({
           </p>
         </button>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs font-medium text-slate-500">Participações</p>
-          <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
+        <div className="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3">
+          <p className="text-[11px] font-medium text-slate-500">Participações</p>
+          <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-slate-900">
             {state.entries.length}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-600 truncate">
@@ -811,10 +852,10 @@ export function OverviewPanel({
         <button
           type="button"
           onClick={onGoToRanking}
-          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-3 sm:p-4 transition-colors cursor-pointer"
+          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-2.5 sm:p-3 transition-colors cursor-pointer"
         >
-          <p className="text-[11px] sm:text-xs font-medium text-slate-500">Líder Geral</p>
-          <p className="mt-1 font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+          <p className="text-[11px] font-medium text-slate-500">Líder Geral</p>
+          <p className="mt-0.5 font-display text-sm sm:text-base font-bold text-slate-900 truncate">
             {leader && leader.totalPoints > 0 ? leader.bird.name : '—'}
           </p>
           <p className="mt-0.5 text-[11px] font-mono tabular-nums text-emerald-800 font-semibold truncate">
@@ -825,209 +866,321 @@ export function OverviewPanel({
         </button>
       </section>
 
-      {/* Best 15-Minute Performance Highlight Card */}
-      <section
-        aria-label={
-          isTimeModality
-            ? 'Melhor tempo nos 15 minutos'
-            : 'Melhor cantada nos 15 minutos'
-        }
-        className="bg-white border border-sky-200 rounded-2xl p-4 sm:p-5 space-y-3"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <Award className="w-4 h-4 text-sky-700 shrink-0" />
-            <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
-                {isTimeModality
-                  ? `Melhor Tempo nos ${championship.rules.part2Minutes} Minutos`
-                  : `Melhor Cantada nos ${championship.rules.part2Minutes} Minutos`}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Maior marca registrada na 2ª parte entre todas as etapas da temporada.
-              </p>
-            </div>
-          </div>
-
-          {best15mPerformance && (
-            <button
-              type="button"
-              onClick={() => onOpenStageTournament(best15mPerformance.stage.id)}
-              className="self-start sm:self-auto min-h-[40px] px-3.5 py-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span>Abrir Etapa</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          {best15mPerformance ? (
-            <>
-              <div className="min-w-0 space-y-1">
-                <p className="font-display text-lg sm:text-xl font-bold text-slate-900 truncate">
-                  {best15mPerformance.bird.name}
-                </p>
-                <p className="text-xs text-slate-600">
-                  <span className="font-medium text-slate-800">
-                    {best15mPerformance.bird.ownerName}
-                  </span>
-                  <span aria-hidden="true"> · </span>
-                  <span>
-                    {best15mPerformance.bird.isMember ? 'Sócio' : 'Não sócio'}
-                  </span>
-                  {best15mPerformance.entry.stakeNumber && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      <span className="font-mono tabular-nums">
-                        Estaca {best15mPerformance.entry.stakeNumber}
-                      </span>
-                    </>
-                  )}
-                </p>
-                <p className="text-xs text-slate-500">
-                  <span className="font-medium text-slate-700">
-                    Etapa {String(best15mPerformance.stage.stageNumber).padStart(2, '0')} —{' '}
-                    {best15mPerformance.stage.name}
-                  </span>
-                  <span aria-hidden="true"> · </span>
-                  <span className="font-mono tabular-nums">
-                    {formatDatePtBr(best15mPerformance.stage.date)}
-                  </span>
-                </p>
-                {best15mPerformance.tiedAtMaxCount > 1 && (
-                  <p className="text-[11px] text-slate-500">
-                    +{best15mPerformance.tiedAtMaxCount - 1}{' '}
-                    {best15mPerformance.tiedAtMaxCount - 1 === 1
-                      ? 'registro empatado'
-                      : 'registros empatados'}{' '}
-                    com{' '}
-                    <span className="font-mono tabular-nums">
-                      {formatScoreValue(
-                        best15mPerformance.entry.part2Songs,
-                        championship.modality
-                      )}
-                    </span>{' '}
-                    {isTimeModality
-                      ? `(desempate pela marca dos ${championship.rules.part1Minutes}m).`
-                      : `cantos (desempate pela marca dos ${championship.rules.part1Minutes}m).`}
-                  </p>
-                )}
-              </div>
-
-              <div className="sm:text-right shrink-0 flex sm:flex-col items-baseline sm:items-end justify-between gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                <div>
-                  <span className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-sky-900">
-                    {formatScoreValue(
-                      best15mPerformance.entry.part2Songs,
-                      championship.modality
-                    )}
-                  </span>
-                  <span className="ml-1.5 text-xs font-semibold text-sky-800">
-                    {isTimeModality
-                      ? `tempo (${championship.rules.part2Minutes}m)`
-                      : `cantos (${championship.rules.part2Minutes}m)`}
-                  </span>
-                </div>
-                <p className="text-xs font-mono tabular-nums text-slate-500">
-                  {formatScoreValue(
-                    best15mPerformance.entry.part1Songs,
-                    championship.modality
-                  )}{' '}
-                  {isTimeModality
-                    ? `nos ${championship.rules.part1Minutes}m`
-                    : `cantos nos ${championship.rules.part1Minutes}m`}
-                </p>
-              </div>
-            </>
-          ) : (
-            <div className="w-full flex items-center justify-between gap-3 py-1">
-              <div className="space-y-0.5">
-                <p className="font-display text-base font-bold text-slate-400">—</p>
-                <p className="text-xs text-slate-500">
-                  Sem registros nos {championship.rules.part2Minutes}m até o momento. Lance a 2ª parte em uma etapa para destacar o recorde.
-                </p>
-              </div>
-              <span className="font-mono tabular-nums text-xl font-bold text-slate-300 shrink-0">
-                {isTimeModality ? '0:00.0' : '0 cantos'}
-              </span>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Top 5 General Standings Preview */}
-      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
-              Classificação Geral — Top 5
-            </h2>
-            <p className="text-xs text-slate-500">
-              Soma automática de todas as etapas ·{' '}
-              {isTimeModality
-                ? 'Desempate por maior tempo total.'
-                : 'Desempate por maior total de cantos.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onGoToRanking}
-            className="min-h-[38px] px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 rounded-xl whitespace-nowrap cursor-pointer"
+      {/* Paired Best 15m & 10m Records + Top 5 General Standings */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-start">
+        <div className="lg:col-span-5 space-y-2.5 sm:space-y-3">
+          <section
+            aria-label={
+              isTimeModality
+                ? `Melhor tempo nos ${championship.rules.part2Minutes} minutos`
+                : `Melhor cantada nos ${championship.rules.part2Minutes} minutos`
+            }
+            className="bg-white border border-sky-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5"
           >
-            Ver completo
-          </button>
-        </div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <Award className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-bold text-slate-900">
+                    {isTimeModality
+                      ? `Melhor Tempo (${championship.rules.part2Minutes}m)`
+                      : `Melhor Cantada (${championship.rules.part2Minutes}m)`}
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Maior marca na 2ª parte da temporada.
+                  </p>
+                </div>
+              </div>
 
-        {topLeaders.length === 0 ? (
-          <div className="p-6 text-center text-sm text-slate-600">
-            {isTimeModality
-              ? 'Cadastre aves e registre os tempos (0:00.0) das etapas para acompanhar o ranking anual.'
-              : 'Cadastre aves e registre os cantos das etapas para acompanhar o ranking anual.'}
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {topLeaders.map((row) => (
-              <div
-                key={row.bird.id}
-                className="px-4 py-2.5 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-baseline gap-2.5 min-w-0">
-                  <span className="font-mono tabular-nums text-sm font-bold text-slate-900 w-6 shrink-0">
-                    {row.position}º
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm text-slate-900 truncate">
-                      {row.bird.name}
+              {best15mPerformance && (
+                <button
+                  type="button"
+                  onClick={() => onOpenStageTournament(best15mPerformance.stage.id)}
+                  className="min-h-[32px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Abrir Etapa</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:items-center lg:items-start xl:items-center justify-between gap-2">
+              {best15mPerformance ? (
+                <>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+                      {best15mPerformance.bird.name}
+                    </p>
+                    <p className="text-xs text-slate-600 truncate">
+                      <span className="font-medium text-slate-800">
+                        {best15mPerformance.bird.ownerName}
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        {best15mPerformance.bird.isMember ? 'Sócio' : 'Não sócio'}
+                      </span>
+                      {best15mPerformance.entry.stakeNumber && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono tabular-nums">
+                            Est. {best15mPerformance.entry.stakeNumber}
+                          </span>
+                        </>
+                      )}
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">
-                      <span>{row.bird.ownerName}</span>
+                      <span className="font-medium text-slate-700">
+                        E{String(best15mPerformance.stage.stageNumber).padStart(2, '0')} —{' '}
+                        {best15mPerformance.stage.name}
+                      </span>
                       <span aria-hidden="true"> · </span>
-                      <span>{row.bird.isMember ? 'Sócio' : 'Não sócio'}</span>
+                      <span className="font-mono tabular-nums">
+                        {formatDatePtBr(best15mPerformance.stage.date)}
+                      </span>
+                    </p>
+                    {best15mPerformance.tiedAtMaxCount > 1 && (
+                      <p className="text-[11px] text-slate-500">
+                        +{best15mPerformance.tiedAtMaxCount - 1}{' '}
+                        {best15mPerformance.tiedAtMaxCount - 1 === 1
+                          ? 'empatado'
+                          : 'empatados'}{' '}
+                        ({formatScoreValue(best15mPerformance.entry.part2Songs, championship.modality)})
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="shrink-0 flex sm:flex-col lg:flex-row xl:flex-col items-baseline sm:items-end lg:items-baseline xl:items-end justify-between gap-1.5 pt-1.5 sm:pt-0 lg:pt-1.5 xl:pt-0 border-t sm:border-t-0 lg:border-t xl:border-t-0 border-slate-100 w-full sm:w-auto lg:w-full xl:w-auto">
+                    <div>
+                      <span className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-sky-900">
+                        {formatScoreValue(
+                          best15mPerformance.entry.part2Songs,
+                          championship.modality
+                        )}
+                      </span>
+                      <span className="ml-1 text-[11px] font-semibold text-sky-800">
+                        {isTimeModality
+                          ? `(${championship.rules.part2Minutes}m)`
+                          : `cantos`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                      {formatScoreValue(
+                        best15mPerformance.entry.part1Songs,
+                        championship.modality
+                      )}{' '}
+                      nos {championship.rules.part1Minutes}m
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <div className="w-full flex items-center justify-between gap-2 py-0.5">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-display text-sm font-bold text-slate-400">—</p>
+                    <p className="text-[11px] text-slate-500">
+                      Sem registros nos {championship.rules.part2Minutes}m até o momento.
+                    </p>
+                  </div>
+                  <span className="font-mono tabular-nums text-lg font-bold text-slate-300 shrink-0">
+                    {isTimeModality ? '0:00.0' : '0'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section
+            aria-label={
+              isTimeModality
+                ? `Melhor tempo nos ${championship.rules.part1Minutes} minutos`
+                : `Melhor cantada nos ${championship.rules.part1Minutes} minutos`
+            }
+            className="bg-white border border-emerald-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <Award className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-bold text-slate-900">
+                    {isTimeModality
+                      ? `Melhor Tempo (${championship.rules.part1Minutes}m)`
+                      : `Melhor Cantada (${championship.rules.part1Minutes}m)`}
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Maior marca na 1ª parte da temporada.
+                  </p>
+                </div>
+              </div>
+
+              {best10mPerformance && (
+                <button
+                  type="button"
+                  onClick={() => onOpenStageTournament(best10mPerformance.stage.id)}
+                  className="min-h-[32px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Abrir Etapa</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:items-center lg:items-start xl:items-center justify-between gap-2">
+              {best10mPerformance ? (
+                <>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+                      {best10mPerformance.bird.name}
+                    </p>
+                    <p className="text-xs text-slate-600 truncate">
+                      <span className="font-medium text-slate-800">
+                        {best10mPerformance.bird.ownerName}
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        {best10mPerformance.bird.isMember ? 'Sócio' : 'Não sócio'}
+                      </span>
+                      {best10mPerformance.entry.stakeNumber && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono tabular-nums">
+                            Est. {best10mPerformance.entry.stakeNumber}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      <span className="font-medium text-slate-700">
+                        E{String(best10mPerformance.stage.stageNumber).padStart(2, '0')} —{' '}
+                        {best10mPerformance.stage.name}
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span className="font-mono tabular-nums">
+                        {formatDatePtBr(best10mPerformance.stage.date)}
+                      </span>
+                    </p>
+                    {best10mPerformance.tiedAtMaxCount > 1 && (
+                      <p className="text-[11px] text-slate-500">
+                        +{best10mPerformance.tiedAtMaxCount - 1}{' '}
+                        {best10mPerformance.tiedAtMaxCount - 1 === 1
+                          ? 'empatado'
+                          : 'empatados'}{' '}
+                        ({formatScoreValue(best10mPerformance.entry.part1Songs, championship.modality)})
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="shrink-0 flex sm:flex-col lg:flex-row xl:flex-col items-baseline sm:items-end lg:items-baseline xl:items-end justify-between gap-1.5 pt-1.5 sm:pt-0 lg:pt-1.5 xl:pt-0 border-t sm:border-t-0 lg:border-t xl:border-t-0 border-slate-100 w-full sm:w-auto lg:w-full xl:w-auto">
+                    <div>
+                      <span className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-emerald-900">
+                        {formatScoreValue(
+                          best10mPerformance.entry.part1Songs,
+                          championship.modality
+                        )}
+                      </span>
+                      <span className="ml-1 text-[11px] font-semibold text-emerald-800">
+                        {isTimeModality
+                          ? `(${championship.rules.part1Minutes}m)`
+                          : `cantos`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                      {formatScoreValue(
+                        best10mPerformance.entry.part2Songs,
+                        championship.modality
+                      )}{' '}
+                      nos {championship.rules.part2Minutes}m
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <div className="w-full flex items-center justify-between gap-2 py-0.5">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-display text-sm font-bold text-slate-400">—</p>
+                    <p className="text-[11px] text-slate-500">
+                      Sem registros nos {championship.rules.part1Minutes}m até o momento.
+                    </p>
+                  </div>
+                  <span className="font-mono tabular-nums text-lg font-bold text-slate-300 shrink-0">
+                    {isTimeModality ? '0:00.0' : '0'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Top 5 General Standings Preview */}
+        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="px-3 sm:px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+                Classificação Geral — Top 5
+              </h2>
+              <p className="text-[11px] text-slate-500 truncate">
+                Soma das etapas ·{' '}
+                {isTimeModality
+                  ? 'Desempate por maior tempo total.'
+                  : 'Desempate por maior total de cantos.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onGoToRanking}
+              className="min-h-[32px] px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Ver completo
+            </button>
+          </div>
+
+          {topLeaders.length === 0 ? (
+            <div className="p-5 text-center text-xs sm:text-sm text-slate-600">
+              {isTimeModality
+                ? 'Cadastre aves e registre os tempos (0:00.0) das etapas para acompanhar o ranking anual.'
+                : 'Cadastre aves e registre os cantos das etapas para acompanhar o ranking anual.'}
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {topLeaders.map((row) => (
+                <div
+                  key={row.bird.id}
+                  className="px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-baseline gap-2 min-w-0">
+                    <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 w-5 shrink-0">
+                      {row.position}º
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-xs sm:text-sm text-slate-900 truncate">
+                        {row.bird.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        <span>{row.bird.ownerName}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{row.bird.isMember ? 'Sócio' : 'Não sócio'}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-800">
+                      {row.totalPoints} pts
+                    </p>
+                    <p className="text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-500">
+                      {row.stagesDisputed} et. ·{' '}
+                      {formatScoreValue(row.totalSongs, championship.modality)}
+                      {isTimeModality ? '' : ' cantos'}
                     </p>
                   </div>
                 </div>
-
-                <div className="text-right shrink-0">
-                  <p className="font-mono tabular-nums text-sm font-bold text-emerald-800">
-                    {row.totalPoints} pts
-                  </p>
-                  <p className="text-[11px] font-mono tabular-nums text-slate-500">
-                    {row.stagesDisputed} etapas ·{' '}
-                    {formatScoreValue(row.totalSongs, championship.modality)}
-                    {isTimeModality ? '' : ' cantos'}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* Championship Settings & Close Championship */}
       <section
         aria-label="Configurações do campeonato"
-        className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-3.5"
+        className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1179,12 +1332,12 @@ export function OverviewPanel({
           </div>
         )}
 
-        <form onSubmit={handleSaveSettings} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-            <div className="sm:col-span-5">
+        <form onSubmit={handleSaveSettings} className="space-y-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+            <div className="col-span-2 sm:col-span-5">
               <label
                 htmlFor="championship-name-input"
-                className="block text-xs font-semibold text-slate-700 mb-1"
+                className="block text-[11px] font-semibold text-slate-700 mb-1"
               >
                 Nome do Campeonato
               </label>
@@ -1199,14 +1352,14 @@ export function OverviewPanel({
                   if (settingsFeedback) setSettingsFeedback(null);
                 }}
                 placeholder="Ex.: Campeonato 2026 - Coleiro"
-                className="w-full min-h-[40px] px-3 py-1.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60"
+                className="w-full min-h-[36px] px-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60"
               />
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="col-span-2 sm:col-span-3">
               <label
                 htmlFor="championship-modality-select"
-                className="block text-xs font-semibold text-slate-700 mb-1"
+                className="block text-[11px] font-semibold text-slate-700 mb-1"
               >
                 Modalidade
               </label>
@@ -1218,7 +1371,7 @@ export function OverviewPanel({
                   setModalityDraft(e.target.value as BirdModality);
                   if (settingsFeedback) setSettingsFeedback(null);
                 }}
-                className="w-full min-h-[40px] px-2.5 py-1.5 text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60 cursor-pointer"
+                className="w-full min-h-[36px] px-2.5 py-1 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60 cursor-pointer"
               >
                 {BIRD_MODALITIES.map((mod) => (
                   <option key={mod} value={mod}>
@@ -1228,10 +1381,10 @@ export function OverviewPanel({
               </select>
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="col-span-1 sm:col-span-2">
               <label
                 htmlFor="championship-year-input"
-                className="block text-xs font-semibold text-slate-700 mb-1"
+                className="block text-[11px] font-semibold text-slate-700 mb-1"
               >
                 Temporada
               </label>
@@ -1248,14 +1401,14 @@ export function OverviewPanel({
                   setYearDraft(e.target.value);
                   if (settingsFeedback) setSettingsFeedback(null);
                 }}
-                className="w-full min-h-[40px] px-3 py-1.5 text-center font-mono tabular-nums text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60"
+                className="w-full min-h-[36px] px-2 py-1 text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60"
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="col-span-1 sm:col-span-2">
               <label
                 htmlFor="championship-planned-stages"
-                className="block text-xs font-semibold text-slate-700 mb-1"
+                className="block text-[11px] font-semibold text-slate-700 mb-1"
               >
                 Etapas Prev.
               </label>
@@ -1272,16 +1425,16 @@ export function OverviewPanel({
                   setPlannedStagesDraft(e.target.value);
                   if (settingsFeedback) setSettingsFeedback(null);
                 }}
-                className="w-full min-h-[40px] px-3 py-1.5 text-center font-mono tabular-nums text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60"
+                className="w-full min-h-[36px] px-2 py-1 text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-slate-50/80 border border-slate-200/80 rounded-xl p-2.5">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-3 sm:grid-cols-12 gap-2 items-end bg-slate-50/80 border border-slate-200/80 rounded-xl p-2">
+            <div className="col-span-1 sm:col-span-2">
               <label
                 htmlFor="rules-p1-min"
-                className="block text-[11px] font-semibold text-slate-600 mb-1"
+                className="block text-[10px] font-semibold text-slate-600 mb-0.5"
               >
                 1ª Parte (min)
               </label>
@@ -1298,14 +1451,14 @@ export function OverviewPanel({
                     part1Minutes: Math.max(1, Number(e.target.value) || 10),
                   }))
                 }
-                className="w-full min-h-[38px] px-2 text-center font-mono tabular-nums text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
+                className="w-full min-h-[34px] px-2 text-center font-mono tabular-nums text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="col-span-1 sm:col-span-2">
               <label
                 htmlFor="rules-p2-min"
-                className="block text-[11px] font-semibold text-slate-600 mb-1"
+                className="block text-[10px] font-semibold text-slate-600 mb-0.5"
               >
                 2ª Parte (min)
               </label>
@@ -1322,14 +1475,14 @@ export function OverviewPanel({
                     part2Minutes: Math.max(1, Number(e.target.value) || 15),
                   }))
                 }
-                className="w-full min-h-[38px] px-2 text-center font-mono tabular-nums text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
+                className="w-full min-h-[34px] px-2 text-center font-mono tabular-nums text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="col-span-1 sm:col-span-2">
               <label
                 htmlFor="rules-scoring-pos"
-                className="block text-[11px] font-semibold text-slate-600 mb-1"
+                className="block text-[10px] font-semibold text-slate-600 mb-0.5"
               >
                 Posições Pont.
               </label>
@@ -1346,14 +1499,14 @@ export function OverviewPanel({
                     scoringPositions: Math.max(1, Number(e.target.value) || 30),
                   }))
                 }
-                className="w-full min-h-[38px] px-2 text-center font-mono tabular-nums text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
+                className="w-full min-h-[34px] px-2 text-center font-mono tabular-nums text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
               />
             </div>
 
-            <div className="sm:col-span-6">
+            <div className="col-span-3 sm:col-span-6">
               <label
                 htmlFor="rules-notes-input"
-                className="block text-[11px] font-semibold text-slate-600 mb-1"
+                className="block text-[10px] font-semibold text-slate-600 mb-0.5"
               >
                 Regras da Modalidade
               </label>
@@ -1365,7 +1518,7 @@ export function OverviewPanel({
                 onChange={(e) =>
                   setRulesDraft((prev) => ({ ...prev, rulesNotes: e.target.value }))
                 }
-                className="w-full min-h-[38px] px-2.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
+                className="w-full min-h-[34px] px-2.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg disabled:opacity-60"
               />
             </div>
           </div>
@@ -1374,7 +1527,7 @@ export function OverviewPanel({
             <button
               type="button"
               onClick={() => handleExportBackup('settings')}
-              className="min-h-[40px] px-3.5 py-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[36px] px-3 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Backup JSON</span>
@@ -1383,9 +1536,9 @@ export function OverviewPanel({
             {!isClosed && (
               <button
                 type="submit"
-                className="min-h-[40px] px-4 py-2 inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Check className="w-4 h-4" />
+                <Check className="w-3.5 h-3.5" />
                 <span>Salvar Configurações</span>
               </button>
             )}
@@ -1404,22 +1557,22 @@ export function OverviewPanel({
       </section>
 
       {/* Data Backup & Season Controls */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
-            <h2 className="font-display text-sm font-bold text-slate-900">
+            <h2 className="font-display text-xs sm:text-sm font-bold text-slate-900">
               Cópia de Segurança e Temporada
             </h2>
-            <p className="text-xs text-slate-500">
-              Os dados de todos os campeonatos ficam salvos no dispositivo para uso offline. Exporte backups quando necessário.
+            <p className="text-[11px] text-slate-500">
+              Dados salvos no dispositivo para uso offline. Exporte backups quando necessário.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => handleExportBackup('backup')}
-              className="min-h-[40px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer"
+              className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Exportar JSON</span>
@@ -1428,7 +1581,7 @@ export function OverviewPanel({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[40px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer"
+              className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>Importar JSON</span>
@@ -1449,7 +1602,7 @@ export function OverviewPanel({
                     onLoadSampleData();
                     setFeedback({ type: 'ok', text: 'Dados de exemplo carregados.' });
                   }}
-                  className="min-h-[40px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer"
+                  className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl whitespace-nowrap cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Carregar Exemplo</span>
@@ -1467,14 +1620,14 @@ export function OverviewPanel({
                           text: 'Etapas e notas deste campeonato zeradas.',
                         });
                       }}
-                      className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl cursor-pointer"
+                      className="min-h-[34px] px-2.5 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl whitespace-nowrap cursor-pointer"
                     >
                       Confirmar Limpeza
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmClear(false)}
-                      className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                      className="min-h-[34px] px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl whitespace-nowrap cursor-pointer"
                     >
                       Cancelar
                     </button>
@@ -1483,7 +1636,7 @@ export function OverviewPanel({
                   <button
                     type="button"
                     onClick={() => setConfirmClear(true)}
-                    className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 border border-red-200 rounded-xl cursor-pointer"
+                    className="min-h-[34px] px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 border border-red-200 rounded-xl whitespace-nowrap cursor-pointer"
                   >
                     Zerar Dados
                   </button>

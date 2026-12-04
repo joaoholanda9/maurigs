@@ -93,7 +93,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAF9] text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F8FAF9] text-slate-900 overflow-x-clip">
       <TopNav
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -105,7 +105,7 @@ export default function App() {
         onOpenNewChampionship={() => setNewChampionshipModalOpen(true)}
       />
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-5 pt-3.5 sm:pt-5 pb-20 md:pb-8">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-2.5 sm:px-4 pt-2.5 sm:pt-3.5 pb-16 md:pb-6">
         {activeTab === 'painel' && (
           <OverviewPanel
             championship={activeChamp}
@@ -146,6 +146,7 @@ export default function App() {
             onSelectStage={setSelectedStageId}
             onGoToStages={() => handleSelectTab('etapas')}
             onGoToBirds={() => handleSelectTab('aves')}
+            onAddBird={store.addBird}
             onEnrollBird={store.enrollBirdInStage}
             onEnrollMultipleBirds={store.enrollMultipleBirdsInStage}
             onRemoveBirdFromStage={store.removeBirdFromStage}

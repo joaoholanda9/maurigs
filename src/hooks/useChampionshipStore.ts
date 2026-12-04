@@ -22,7 +22,6 @@ import type {
 } from '../types/championship';
 import { BIRD_MODALITIES } from '../types/championship';
 import {
-  compareStakeNumbers,
   getDefaultModalityRules,
   getNextAvailableStakeNumber,
 } from '../utils/scoring';
@@ -810,20 +809,6 @@ export function useChampionshipStore() {
     [activeChampionship.status, updateActiveChampionship]
   );
 
-  const sortStageEntriesByStake = (entries: StageEntry[], stageId: string): StageEntry[] => {
-    const otherEntries: StageEntry[] = [];
-    const targetEntries: StageEntry[] = [];
-    for (const entry of entries) {
-      if (entry.stageId === stageId) {
-        targetEntries.push(entry);
-      } else {
-        otherEntries.push(entry);
-      }
-    }
-    targetEntries.sort((a, b) => compareStakeNumbers(a.stakeNumber, b.stakeNumber));
-    return [...otherEntries, ...targetEntries];
-  };
-
   // --- STAGE ENTRIES, STAKES (ESTACAS) & SCORING ---
   const enrollBirdInStage = useCallback(
     (stageId: string, birdId: string, stakeNumber = '') => {
@@ -849,7 +834,7 @@ export function useChampionshipStore() {
         };
         return {
           ...champ,
-          entries: sortStageEntriesByStake([...champ.entries, newEntry], stageId),
+          entries: [...champ.entries, newEntry],
         };
       });
     },
@@ -857,7 +842,7 @@ export function useChampionshipStore() {
   );
 
   const enrollMultipleBirdsInStage = useCallback(
-    (stageId: string, birdIds: string[]) => {
+    (stageId: string, birdIds: string[], stakesByBirdId?: Record<string, string>) => {
       if (activeChampionship.status === 'Encerrado') return;
       updateActiveChampionship((champ) => {
         const stageEntries = champ.entries.filter((e) => e.stageId === stageId);
@@ -868,12 +853,14 @@ export function useChampionshipStore() {
         const added: StageEntry[] = [];
         for (const birdId of birdIds) {
           if (!existingSet.has(birdId)) {
-            const autoStake = getNextAvailableStakeNumber(virtualStageEntries);
+            const customStake = stakesByBirdId?.[birdId]?.trim().toUpperCase() ?? '';
+            const resolvedStake =
+              customStake || getNextAvailableStakeNumber(virtualStageEntries);
             const created: StageEntry = {
               id: generateId('entry'),
               stageId,
               birdId,
-              stakeNumber: autoStake,
+              stakeNumber: resolvedStake,
               part1Songs: 0,
               part2Songs: 0,
               manualTiebreakOrder: nextOrder++,
@@ -886,7 +873,7 @@ export function useChampionshipStore() {
         if (added.length === 0) return champ;
         return {
           ...champ,
-          entries: sortStageEntriesByStake([...champ.entries, ...added], stageId),
+          entries: [...champ.entries, ...added],
         };
       });
     },
@@ -909,24 +896,18 @@ export function useChampionshipStore() {
   const updateEntryStakeNumber = useCallback(
     (entryId: string, stakeNumber: string) => {
       if (activeChampionship.status === 'Encerrado') return;
-      updateActiveChampionship((champ) => {
-        let affectedStageId: string | null = null;
-        const updated = champ.entries.map((e) => {
-          if (e.id !== entryId) return e;
-          affectedStageId = e.stageId;
-          return {
-            ...e,
-            stakeNumber: stakeNumber.trim().toUpperCase(),
-            updatedAt: new Date().toISOString(),
-          };
-        });
-        return {
-          ...champ,
-          entries: affectedStageId
-            ? sortStageEntriesByStake(updated, affectedStageId)
-            : updated,
-        };
-      });
+      updateActiveChampionship((champ) => ({
+        ...champ,
+        entries: champ.entries.map((e) =>
+          e.id === entryId
+            ? {
+                ...e,
+                stakeNumber: stakeNumber.trim().toUpperCase(),
+                updatedAt: new Date().toISOString(),
+              }
+            : e
+        ),
+      }));
     },
     [activeChampionship.status, updateActiveChampionship]
   );

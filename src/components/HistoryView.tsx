@@ -432,18 +432,18 @@ export function HistoryView({
   }
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-2.5 sm:space-y-3">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+        <div className="min-w-0">
+          <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900">
             Histórico / Encerrados
           </h1>
-          <p className="text-xs text-slate-600">
+          <p className="text-[11px] sm:text-xs text-slate-600">
             Arquivo permanente de campeonatos finalizados (somente leitura) com busca por ave ou proprietário.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 self-start sm:self-auto">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 self-start sm:self-auto shrink-0">
           <Lock className="w-3.5 h-3.5" />
           <span>{closedChampionships.length} encerrado(s)</span>
         </span>
@@ -452,12 +452,12 @@ export function HistoryView({
       {/* Filters Bar: Modality + Year + Bird/Owner Search */}
       <section
         aria-label="Filtros do histórico de campeonatos"
-        className="bg-white border border-slate-200 rounded-2xl p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 print:hidden"
+        className="bg-white border border-slate-200 rounded-xl p-2.5 grid grid-cols-2 sm:grid-cols-12 gap-2 print:hidden"
       >
-        <div className="sm:col-span-3">
+        <div className="col-span-1 sm:col-span-3">
           <label
             htmlFor="history-modality-filter"
-            className="block text-[11px] font-semibold text-slate-600 mb-1"
+            className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
             Modalidade
           </label>
@@ -467,9 +467,9 @@ export function HistoryView({
             onChange={(e) =>
               setModalityFilter(e.target.value as 'Todas' | BirdModality)
             }
-            className="w-full min-h-[38px] px-2.5 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+            className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
           >
-            <option value="Todas">Todas as modalidades</option>
+            <option value="Todas">Todas</option>
             {BIRD_MODALITIES.map((mod) => (
               <option key={mod} value={mod}>
                 {mod}
@@ -478,10 +478,10 @@ export function HistoryView({
           </select>
         </div>
 
-        <div className="sm:col-span-2">
+        <div className="col-span-1 sm:col-span-2">
           <label
             htmlFor="history-year-filter"
-            className="block text-[11px] font-semibold text-slate-600 mb-1"
+            className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
             Ano
           </label>
@@ -493,9 +493,9 @@ export function HistoryView({
                 e.target.value === 'Todos' ? 'Todos' : Number(e.target.value)
               )
             }
-            className="w-full min-h-[38px] px-2.5 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+            className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
           >
-            <option value="Todos">Todos os anos</option>
+            <option value="Todos">Todos</option>
             {availableYears.map((yr) => (
               <option key={yr} value={yr}>
                 {yr}
@@ -504,30 +504,30 @@ export function HistoryView({
           </select>
         </div>
 
-        <div className="sm:col-span-7">
+        <div className="col-span-2 sm:col-span-7">
           <label
             htmlFor="history-search-input"
-            className="block text-[11px] font-semibold text-slate-600 mb-1"
+            className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
             Buscar por Ave ou Proprietário
           </label>
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="history-search-input"
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Digite o nome da ave ou proprietário..."
-              className="w-full min-h-[38px] pl-9 pr-3 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
+              className="w-full min-h-[34px] pl-8 pr-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
             />
           </div>
         </div>
       </section>
 
       {filteredChampionships.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2">
-          <p className="text-sm font-semibold text-slate-800">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 text-center space-y-2">
+          <p className="text-xs sm:text-sm font-semibold text-slate-800">
             Nenhum campeonato encerrado corresponde aos filtros atuais.
           </p>
           <button
@@ -537,7 +537,7 @@ export function HistoryView({
               setYearFilter('Todos');
               setSearchQuery('');
             }}
-            className="min-h-[36px] px-3 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl cursor-pointer"
+            className="min-h-[34px] px-3 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg cursor-pointer"
           >
             Limpar filtros
           </button>
@@ -547,7 +547,7 @@ export function HistoryView({
           {/* Closed Championships Cards Selector */}
           <section
             aria-label="Campeonatos encerrados encontrados"
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 print:hidden"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 print:hidden"
           >
             {filteredChampionships.map((champ) => {
               const isSelected = activeChampionship?.id === champ.id;
@@ -557,23 +557,23 @@ export function HistoryView({
                   key={champ.id}
                   type="button"
                   onClick={() => setSelectedChampionshipId(champ.id)}
-                  className={`text-left rounded-2xl border p-3 transition-all cursor-pointer space-y-1.5 ${
+                  className={`text-left rounded-xl border p-2.5 transition-all cursor-pointer space-y-1 ${
                     isSelected
                       ? 'bg-emerald-50/70 border-emerald-600 ring-1 ring-emerald-600 shadow-xs'
                       : 'bg-white border-slate-200 hover:border-emerald-300'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[11px] font-bold">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[10px] font-bold">
                       {champ.modality} · {champ.seasonYear}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
-                      <Lock className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600">
+                      <Lock className="w-2.5 h-2.5" />
                       Encerrado
                     </span>
                   </div>
 
-                  <p className="font-display text-sm font-bold text-slate-900 truncate">
+                  <p className="font-display text-xs sm:text-sm font-bold text-slate-900 truncate">
                     {champ.name}
                   </p>
 
@@ -600,32 +600,26 @@ export function HistoryView({
 
           {/* Selected Archived Championship Read-Only Detail */}
           {activeChampionship && (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {/* Read-Only Banner & Championship Rules Header */}
-              <section className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-3">
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-2.5 pb-2.5 border-b border-slate-100">
-                  <div className="flex items-center gap-3 min-w-0">
+              <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
+                <div className="flex flex-col md:flex-row md:items-start justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {activeChampionship.eventLogoDataUrl && (
                       <img
                         src={activeChampionship.eventLogoDataUrl}
                         alt={`Logotipo ${activeChampionship.name}`}
-                        className="w-11 h-11 rounded-xl object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                        className="w-10 h-10 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0"
                       />
                     )}
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[11px] font-bold">
-                          {activeChampionship.modality}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
-                          <Lock className="w-3 h-3" />
-                          Somente Leitura
-                        </span>
-                      </div>
-                      <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
+                        {activeChampionship.modality} · Somente Leitura
+                      </p>
+                      <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
                         {activeChampionship.name}
                       </h2>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 truncate">
                         Temporada {activeChampionship.seasonYear} · Encerrado em{' '}
                         {formatClosedDate(activeChampionship.closedAt)}
                       </p>
@@ -633,12 +627,12 @@ export function HistoryView({
                   </div>
 
                   {/* Sub-Tab Switcher & Delete Action */}
-                  <div className="flex flex-wrap items-center gap-2 self-start print:hidden">
-                    <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+                  <div className="flex flex-wrap items-center gap-1.5 self-start print:hidden">
+                    <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80">
                       <button
                         type="button"
                         onClick={() => setSubTab('final')}
-                        className={`min-h-[36px] px-3 py-1 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                           subTab === 'final'
                             ? 'bg-white text-slate-900 shadow-xs font-semibold'
                             : 'text-slate-600 hover:text-slate-900'
@@ -650,7 +644,7 @@ export function HistoryView({
                       <button
                         type="button"
                         onClick={() => setSubTab('etapas')}
-                        className={`min-h-[36px] px-3 py-1 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                           subTab === 'etapas'
                             ? 'bg-white text-slate-900 shadow-xs font-semibold'
                             : 'text-slate-600 hover:text-slate-900'
@@ -668,7 +662,7 @@ export function HistoryView({
                           setDeleteError(null);
                           setConfirmDeleteOpen(true);
                         }}
-                        className="min-h-[38px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 bg-red-50/80 hover:bg-red-100 border border-red-200 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                        className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold text-red-700 bg-red-50/80 hover:bg-red-100 border border-red-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5 text-red-600" />
                         <span>Excluir Campeonato</span>
@@ -739,8 +733,8 @@ export function HistoryView({
                 )}
 
                 {/* Modality Rules Summary */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <div className="bg-slate-50 rounded-xl px-3 py-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
+                  <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Etapas Realizadas
                     </p>
@@ -748,7 +742,7 @@ export function HistoryView({
                       {activeChampionship.stages.length} de {activeChampionship.plannedStages} ({concludedCount} concluídas)
                     </p>
                   </div>
-                  <div className="bg-slate-50 rounded-xl px-3 py-2">
+                  <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Aves Participantes
                     </p>
@@ -756,7 +750,7 @@ export function HistoryView({
                       {activeChampionship.birds.length} cadastradas
                     </p>
                   </div>
-                  <div className="bg-slate-50 rounded-xl px-3 py-2">
+                  <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Tempos da Modalidade
                     </p>
@@ -764,7 +758,7 @@ export function HistoryView({
                       {part1Minutes} min / {part2Minutes} min
                     </p>
                   </div>
-                  <div className="bg-slate-50 rounded-xl px-3 py-2">
+                  <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Pontuação
                     </p>
@@ -774,7 +768,7 @@ export function HistoryView({
                   </div>
                 </div>
                 {activeChampionship.rules.rulesNotes && (
-                  <p className="text-[11px] text-slate-600 bg-slate-50/80 border border-slate-200/70 rounded-xl px-3 py-2">
+                  <p className="text-[11px] text-slate-600 bg-slate-50/80 border border-slate-200/70 rounded-lg px-2.5 py-1.5">
                     <strong className="text-slate-700">Regulamento:</strong>{' '}
                     {activeChampionship.rules.rulesNotes}
                   </p>
@@ -782,9 +776,9 @@ export function HistoryView({
               </section>
 
               {/* Toolbar for subTab */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 flex flex-col md:flex-row md:items-center justify-between gap-2 print:hidden">
+              <div className="bg-white border border-slate-200 rounded-xl p-2 sm:p-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2 print:hidden">
                 {subTab === 'etapas' && orderedStages.length > 0 && activeStage ? (
-                  <div className="flex-1 max-w-lg">
+                  <div className="flex-1 md:max-w-lg min-w-0">
                     <label htmlFor="history-stage-select" className="sr-only">
                       Selecionar etapa encerrada
                     </label>
@@ -792,7 +786,7 @@ export function HistoryView({
                       id="history-stage-select"
                       value={activeStage.id}
                       onChange={(e) => setSelectedStageId(e.target.value)}
-                      className="w-full min-h-[38px] px-3 py-1 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+                      className="w-full min-h-[34px] px-2.5 py-1 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
                     >
                       {orderedStages.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -810,7 +804,7 @@ export function HistoryView({
                   </p>
                 )}
 
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between sm:justify-end gap-1.5 sm:gap-2">
                   <MemberFilterControl
                     value={memberFilter}
                     onChange={setMemberFilter}
@@ -818,12 +812,12 @@ export function HistoryView({
                   />
 
                   {subTab === 'final' ? (
-                    <div className="inline-flex items-center gap-1.5 shrink-0">
+                    <div className="inline-flex items-center gap-1.5 self-end sm:self-auto shrink-0">
                       <button
                         type="button"
                         onClick={() => void handleExportFinalPng()}
                         disabled={filteredGeneral.length === 0}
-                        className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl cursor-pointer"
+                        className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg cursor-pointer"
                       >
                         <ImageDown className="w-3.5 h-3.5 text-emerald-700" />
                         <span>PNG</span>
@@ -832,7 +826,7 @@ export function HistoryView({
                         type="button"
                         onClick={handleExportFinalExcel}
                         disabled={filteredGeneral.length === 0}
-                        className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl cursor-pointer"
+                        className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg cursor-pointer"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
                         <span>Excel</span>
@@ -842,7 +836,7 @@ export function HistoryView({
                         onClick={() => window.print()}
                         disabled={filteredGeneral.length === 0}
                         aria-label="Imprimir histórico"
-                        className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl cursor-pointer"
+                        className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
                       </button>
@@ -852,7 +846,7 @@ export function HistoryView({
                       type="button"
                       onClick={handleExportStageCsv}
                       disabled={filteredStage.length === 0}
-                      className="min-h-[38px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl cursor-pointer"
+                      className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg self-end sm:self-auto cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>CSV da Etapa</span>
@@ -864,23 +858,23 @@ export function HistoryView({
               {subTab === 'final' ? (
                 <>
                   {filteredGeneral.length === 0 ? (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-600">
+                    <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs sm:text-sm text-slate-600">
                       Nenhuma ave ou proprietário encontrado para os filtros aplicados.
                     </div>
                   ) : (
-                    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                       <div className="hidden sm:block overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                              <th className="py-2.5 px-3 w-16">Pos.</th>
-                              <th className="py-2.5 px-3">Ave</th>
-                              <th className="py-2.5 px-3 hidden lg:table-cell">Proprietário</th>
-                              <th className="py-2.5 px-3 text-right">
+                            <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                              <th className="py-2 px-2.5 w-14">Pos.</th>
+                              <th className="py-2 px-2.5">Ave</th>
+                              <th className="py-2 px-2.5 hidden lg:table-cell">Proprietário</th>
+                              <th className="py-2 px-2.5 text-right">
                                 {isTimeModality ? 'Tempo' : 'Cantos'}
                               </th>
-                              <th className="py-2.5 px-3 text-right">Pontos</th>
-                              <th className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <th className="py-2 px-2.5 text-right">Pontos</th>
+                              <th className="py-2 px-2.5 text-right whitespace-nowrap">
                                 Aprov.
                               </th>
                             </tr>
@@ -901,10 +895,10 @@ export function HistoryView({
                                     }
                                     className="hover:bg-slate-50/80 transition-colors cursor-pointer"
                                   >
-                                    <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-slate-900">
+                                    <td className="py-1.5 px-2.5 font-mono tabular-nums font-bold text-slate-900">
                                       {row.position}º
                                     </td>
-                                    <td className="py-2.5 px-3 font-semibold text-slate-900">
+                                    <td className="py-1.5 px-2.5 font-semibold text-slate-900">
                                       <span className="inline-flex items-center gap-1">
                                         <span>{row.bird.name}</span>
                                         {row.stageBreakdowns.length > 0 &&
@@ -918,27 +912,27 @@ export function HistoryView({
                                         {row.bird.ownerName}
                                       </span>
                                     </td>
-                                    <td className="py-2.5 px-3 text-slate-700 hidden lg:table-cell">
+                                    <td className="py-1.5 px-2.5 text-slate-700 hidden lg:table-cell">
                                       {row.bird.ownerName}
                                     </td>
-                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                                    <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
                                       {formatScoreValue(row.totalSongs, activeChampionship.modality)}
                                     </td>
-                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                                    <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
                                       {row.totalPoints} pts
                                     </td>
-                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-emerald-800 whitespace-nowrap">
+                                    <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-emerald-800 whitespace-nowrap">
                                       {formatPercentPtBr(rowPercent)}
                                     </td>
                                   </tr>
                                   {isExpanded && row.stageBreakdowns.length > 0 && (
                                     <tr className="bg-emerald-50/30">
-                                      <td colSpan={6} className="px-4 py-2.5">
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                      <td colSpan={6} className="px-3 py-2">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
                                           {row.stageBreakdowns.map((b) => (
                                             <div
                                               key={b.stageId}
-                                              className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                                              className="bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
                                             >
                                               <div className="min-w-0">
                                                 <p className="font-semibold text-emerald-950 truncate">
@@ -981,7 +975,7 @@ export function HistoryView({
                             scoringPositions
                           );
                           return (
-                            <li key={row.bird.id} className="p-3 space-y-1.5">
+                            <li key={row.bird.id} className="px-2.5 py-2 space-y-1">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -990,11 +984,11 @@ export function HistoryView({
                                 className="w-full text-left flex items-start justify-between gap-2 cursor-pointer"
                               >
                                 <div className="flex items-baseline gap-2 min-w-0">
-                                  <span className="font-mono tabular-nums text-base font-bold text-slate-900 shrink-0">
+                                  <span className="font-mono tabular-nums text-sm font-bold text-slate-900 shrink-0">
                                     {row.position}º
                                   </span>
                                   <div className="min-w-0">
-                                    <p className="font-display text-sm font-bold text-slate-900 truncate">
+                                    <p className="font-display text-xs font-bold text-slate-900 truncate">
                                       {row.bird.name}
                                     </p>
                                     <p className="text-[11px] text-slate-600 truncate">
@@ -1003,7 +997,7 @@ export function HistoryView({
                                   </div>
                                 </div>
                                 <div className="text-right shrink-0">
-                                  <p className="font-mono tabular-nums text-sm font-bold text-emerald-800">
+                                  <p className="font-mono tabular-nums text-xs font-bold text-emerald-800">
                                     {formatPercentPtBr(rowPercent)}
                                   </p>
                                   <p className="font-mono tabular-nums text-[11px] font-semibold text-slate-700">
@@ -1012,11 +1006,11 @@ export function HistoryView({
                                 </div>
                               </button>
                               {isExpanded && row.stageBreakdowns.length > 0 && (
-                                <div className="pt-2 space-y-1.5 border-t border-emerald-100">
+                                <div className="pt-1.5 space-y-1 border-t border-emerald-100">
                                   {row.stageBreakdowns.map((b) => (
                                     <div
                                       key={b.stageId}
-                                      className="flex items-center justify-between text-[11px] bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2"
+                                      className="flex items-center justify-between text-[11px] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5"
                                     >
                                       <span className="text-emerald-950 font-medium">
                                         E{String(b.stageNumber).padStart(2, '0')} (
@@ -1068,14 +1062,14 @@ export function HistoryView({
                   />
                 </>
               ) : !activeStage ? (
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-600">
+                <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs sm:text-sm text-slate-600">
                   Nenhuma etapa registrada neste campeonato encerrado.
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <div className="bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5 text-xs space-y-1">
+                <div className="space-y-2.5">
+                  <div className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs space-y-0.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-display text-sm font-bold text-slate-900">
+                      <p className="font-display text-xs sm:text-sm font-bold text-slate-900">
                         Etapa {String(activeStage.stageNumber).padStart(2, '0')} —{' '}
                         {activeStage.name}
                       </p>
@@ -1090,52 +1084,52 @@ export function HistoryView({
                   </div>
 
                   {filteredStage.length === 0 ? (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-600">
+                    <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs sm:text-sm text-slate-600">
                       Nenhum competidor encontrado nesta etapa para os filtros atuais.
                     </div>
                   ) : (
-                    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                       <div className="hidden sm:block overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                              <th className="py-2.5 px-3 w-16">Pos.</th>
-                              <th className="py-2.5 px-3 w-20">Estaca</th>
-                              <th className="py-2.5 px-3">Nome da Ave</th>
-                              <th className="py-2.5 px-3 hidden lg:table-cell">Proprietário</th>
-                              <th className="py-2.5 px-3 text-right">{part1Minutes}m</th>
-                              <th className="py-2.5 px-3 text-right">{part2Minutes}m</th>
-                              <th className="py-2.5 px-3 text-right">Pontos</th>
+                            <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                              <th className="py-2 px-2.5 w-14">Pos.</th>
+                              <th className="py-2 px-2.5 w-16">Estaca</th>
+                              <th className="py-2 px-2.5">Nome da Ave</th>
+                              <th className="py-2 px-2.5 hidden lg:table-cell">Proprietário</th>
+                              <th className="py-2 px-2.5 text-right">{part1Minutes}m</th>
+                              <th className="py-2 px-2.5 text-right">{part2Minutes}m</th>
+                              <th className="py-2 px-2.5 text-right">Pontos</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
                             {filteredStage.map((row) => (
                               <tr key={row.entry.id} className="hover:bg-slate-50/70">
-                                <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-slate-900">
+                                <td className="py-1.5 px-2.5 font-mono tabular-nums font-bold text-slate-900">
                                   {row.entry.part1Songs >= minPart1ToScore
                                     ? `${row.position}º`
                                     : '—'}
                                 </td>
-                                <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700">
+                                <td className="py-1.5 px-2.5 font-mono tabular-nums text-slate-700">
                                   {row.entry.stakeNumber || '—'}
                                 </td>
-                                <td className="py-2.5 px-3 font-semibold text-slate-900">
+                                <td className="py-1.5 px-2.5 font-semibold text-slate-900">
                                   {row.bird.name}
                                   <span className="block lg:hidden text-[11px] font-normal text-slate-500">
                                     {row.bird.ownerName}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 text-slate-700 hidden lg:table-cell">
+                                <td className="py-1.5 px-2.5 text-slate-700 hidden lg:table-cell">
                                   {row.bird.ownerName}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                                <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
                                   {formatScoreValue(row.entry.part1Songs, activeChampionship.modality)}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-semibold text-slate-900">
                                   {formatScoreValue(row.entry.part2Songs, activeChampionship.modality)}
                                 </td>
                                 <td
-                                  className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
+                                  className={`py-1.5 px-2.5 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
                                     row.entry.part1Songs >= minPart1ToScore
                                       ? 'text-emerald-800'
                                       : 'text-slate-400 font-normal'
@@ -1153,16 +1147,16 @@ export function HistoryView({
 
                       <ul className="sm:hidden divide-y divide-slate-100">
                         {filteredStage.map((row) => (
-                          <li key={row.entry.id} className="p-3 space-y-1.5">
+                          <li key={row.entry.id} className="px-2.5 py-2 space-y-1">
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-baseline gap-2 min-w-0">
-                                <span className="font-mono tabular-nums text-base font-bold text-slate-900">
+                                <span className="font-mono tabular-nums text-sm font-bold text-slate-900">
                                   {row.entry.part1Songs >= minPart1ToScore
                                     ? `${row.position}º`
                                     : '—'}
                                 </span>
                                 <div className="min-w-0">
-                                  <p className="font-display text-sm font-bold text-slate-900 truncate">
+                                  <p className="font-display text-xs font-bold text-slate-900 truncate">
                                     {row.bird.name}
                                   </p>
                                   <p className="text-[11px] text-slate-600 truncate">
@@ -1174,7 +1168,7 @@ export function HistoryView({
                                 </div>
                               </div>
                               <span
-                                className={`font-mono tabular-nums text-sm font-bold shrink-0 ${
+                                className={`font-mono tabular-nums text-xs font-bold shrink-0 ${
                                   row.entry.part1Songs >= minPart1ToScore
                                     ? 'text-emerald-800'
                                     : 'text-slate-400 font-normal'

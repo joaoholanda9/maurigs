@@ -17,6 +17,10 @@ import type {
   Stage,
   StageEntry,
 } from '../types/championship';
+import {
+  CANARIO_WATERMARK_URL,
+  loadEnhancedWatermarkCanvas,
+} from '../utils/reportCanvasHelpers';
 import { exportReportToExcel, exportReportToPng } from '../utils/reportExport';
 import {
   calculateApprovalPercent,
@@ -27,7 +31,7 @@ import {
   formatDatePtBr,
   formatPercentPtBr,
   formatScoreValue,
-  getModalityTopLimit,
+  getRankingReportTopLimit,
   isTimeScoredModality,
   MAX_STAGES,
 } from '../utils/scoring';
@@ -76,13 +80,36 @@ export function RankingView({
   const part2Minutes = rules?.part2Minutes ?? 15;
   const scoringPositions = rules?.scoringPositions ?? 30;
   const minPart1ToScore = rules?.minPart1ToScore ?? 1;
-  const topLimit = getModalityTopLimit(modality);
+  const topLimit = getRankingReportTopLimit(modality);
   const isTimeModality = isTimeScoredModality(modality);
+  const isCanarioModality = modality === 'Canário-da-Terra';
 
   const [reportMode, setReportMode] = useState<ReportMode>('general');
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedBirdId, setExpandedBirdId] = useState<string | null>(null);
+  const [canarioWatermarkUrl, setCanarioWatermarkUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isCanarioModality) {
+      setCanarioWatermarkUrl(null);
+      return;
+    }
+    let active = true;
+    void loadEnhancedWatermarkCanvas(CANARIO_WATERMARK_URL, [234, 179, 8], 0.54).then(
+      (canvas) => {
+        if (!active || !canvas) return;
+        try {
+          setCanarioWatermarkUrl(canvas.toDataURL('image/png'));
+        } catch {
+          setCanarioWatermarkUrl(CANARIO_WATERMARK_URL);
+        }
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [isCanarioModality]);
 
   const concludedCount = useMemo(
     () => countConcludedStages(stages, entries, minPart1ToScore),
@@ -100,6 +127,16 @@ export function RankingView({
     () => [...stages].sort((a, b) => a.stageNumber - b.stageNumber),
     [stages]
   );
+
+  const stageBirdCountMap = useMemo(() => {
+    const birdIds = new Set(birds.map((b) => b.id));
+    const counts = new Map<string, number>();
+    for (const entry of entries) {
+      if (!birdIds.has(entry.birdId)) continue;
+      counts.set(entry.stageId, (counts.get(entry.stageId) ?? 0) + 1);
+    }
+    return counts;
+  }, [birds, entries]);
 
   const [selectedStageId, setSelectedStageId] = useState<string>(() => {
     return orderedStages[0]?.id ?? '';
@@ -438,9 +475,9 @@ export function RankingView({
   };
 
   return (
-    <div className="space-y-3 sm:space-y-3.5">
+    <div className="space-y-2.5">
       {readOnly && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800 print:hidden">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800 print:hidden">
           <Lock className="w-3.5 h-3.5 text-slate-700 shrink-0" />
           <span>
             <strong>Campeonato encerrado:</strong> os rankings e relatórios estão consolidados em modo somente leitura.
@@ -449,12 +486,12 @@ export function RankingView({
       )}
 
       {/* Header + Mode Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 print:hidden">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 print:hidden">
+        <div className="min-w-0">
+          <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900">
             Rankings e Relatórios
           </h1>
-          <p className="text-xs text-slate-600">
+          <p className="text-[11px] sm:text-xs text-slate-600">
             Classificação geral, Top {topLimit} e relatórios oficiais ·{' '}
             {isTimeModality
               ? 'Desempate no geral pelo maior tempo total (0:00.0).'
@@ -462,11 +499,11 @@ export function RankingView({
           </p>
         </div>
 
-        <div className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80 self-start">
+        <div className="grid grid-cols-3 sm:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 w-full sm:w-auto self-start shrink-0">
           <button
             type="button"
             onClick={() => setReportMode('general')}
-            className={`min-h-[36px] px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[32px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               reportMode === 'general'
                 ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
@@ -477,7 +514,7 @@ export function RankingView({
           <button
             type="button"
             onClick={() => setReportMode('top')}
-            className={`min-h-[36px] px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[32px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               reportMode === 'top'
                 ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
@@ -488,7 +525,7 @@ export function RankingView({
           <button
             type="button"
             onClick={() => setReportMode('stage')}
-            className={`min-h-[36px] px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[32px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               reportMode === 'stage'
                 ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
@@ -500,10 +537,10 @@ export function RankingView({
       </div>
 
       {/* Filters Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 space-y-2 print:hidden">
+      <div className="bg-white border border-slate-200 rounded-xl p-2 sm:p-2.5 space-y-1.5 print:hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
           {reportMode === 'stage' && orderedStages.length > 0 && activeStage ? (
-            <div className="flex-1 max-w-lg">
+            <div className="flex-1 md:max-w-lg min-w-0">
               <label htmlFor="report-stage-select" className="sr-only">
                 Selecionar etapa para relatório
               </label>
@@ -511,38 +548,41 @@ export function RankingView({
                 id="report-stage-select"
                 value={activeStage.id}
                 onChange={(e) => setSelectedStageId(e.target.value)}
-                className="w-full min-h-[38px] px-3 py-1 text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+                className="w-full min-h-[34px] px-2.5 py-1 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
               >
-                {orderedStages.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name} (
-                    {formatDatePtBr(s.date)})
-                  </option>
-                ))}
+                {orderedStages.map((s) => {
+                  const count = stageBirdCountMap.get(s.id) ?? 0;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name} (
+                      {formatDatePtBr(s.date)}) · {count} {count === 1 ? 'ave' : 'aves'}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           ) : (
-            <div className="relative flex-1 max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="relative flex-1 md:max-w-sm min-w-0">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filtrar ave ou proprietário..."
                 aria-label="Filtrar ranking por ave ou proprietário"
-                className="w-full min-h-[38px] pl-9 pr-3 py-1 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
+                className="w-full min-h-[34px] pl-8 pr-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
               />
             </div>
           )}
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between sm:justify-end gap-1.5 sm:gap-2">
             <MemberFilterControl
               value={memberFilter}
               onChange={setMemberFilter}
               counts={reportMode === 'stage' ? stageCounts : generalCounts}
             />
 
-            <div className="inline-flex items-center gap-1.5 shrink-0">
+            <div className="inline-flex items-center gap-1.5 self-end sm:self-auto shrink-0">
               <button
                 type="button"
                 onClick={() => void handleExportPng()}
@@ -551,7 +591,7 @@ export function RankingView({
                     ? filteredStage.length === 0
                     : displayedGeneralRows.length === 0
                 }
-                className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ImageDown className="w-3.5 h-3.5 text-emerald-700" />
                 <span>PNG</span>
@@ -565,7 +605,7 @@ export function RankingView({
                     ? filteredStage.length === 0
                     : displayedGeneralRows.length === 0
                 }
-                className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
                 <span>Excel</span>
@@ -580,7 +620,7 @@ export function RankingView({
                     : displayedGeneralRows.length === 0
                 }
                 aria-label="Imprimir relatório"
-                className="min-h-[38px] px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Imprimir</span>
@@ -593,37 +633,57 @@ export function RankingView({
       {/* Official Event Header Present in ALL Reports */}
       <section
         aria-label="Cabeçalho com informações do evento"
-        className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-2.5"
+        className="bg-white border border-slate-200 rounded-xl p-3 space-y-2"
       >
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 min-w-0">
             {eventLogoDataUrl && (
               <img
                 src={eventLogoDataUrl}
                 alt={`Logotipo ${championshipName}`}
-                className="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0"
+                className="w-12 h-12 sm:w-16 sm:h-16 object-contain shrink-0"
               />
             )}
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
                 {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
               </p>
-              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-tight">
+              <h2
+                className={`font-display text-sm sm:text-base font-bold text-slate-900 leading-tight truncate ${
+                  isCanarioModality ? 'print:text-xl' : ''
+                }`}
+              >
                 {reportTitle}
               </h2>
             </div>
           </div>
 
-          <div className="text-left sm:text-right text-[11px] text-slate-500 shrink-0">
+          <div
+            className={`text-left sm:text-right text-[11px] text-slate-500 shrink-0 ${
+              isCanarioModality ? 'print:text-xs' : ''
+            }`}
+          >
             <p className="font-mono tabular-nums">Emissão: {issuedAtText}</p>
             <p className="font-medium text-slate-700">{FILTER_LABELS[memberFilter]}</p>
           </div>
         </div>
 
         {reportMode === 'stage' && activeStage ? (
-          <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5 text-xs space-y-1">
+          <div
+            className={`bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-2 text-xs space-y-0.5 ${
+              isCanarioModality ? 'print:text-sm' : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-display text-sm font-bold text-slate-900">
+              <p
+                className={`font-display font-bold text-slate-900 text-xs sm:text-sm ${
+                  isCanarioModality ? 'print:text-base' : ''
+                }`}
+              >
                 Etapa {String(activeStage.stageNumber).padStart(2, '0')} — {activeStage.name}
               </p>
               <span className="font-mono tabular-nums font-semibold text-slate-700">
@@ -655,9 +715,17 @@ export function RankingView({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-            <div className="bg-slate-50 rounded-xl px-3 py-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+          <div
+            className={`grid grid-cols-2 lg:grid-cols-4 gap-1.5 text-xs ${
+              isCanarioModality ? 'print:text-sm' : ''
+            }`}
+          >
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
                 Etapas do Campeonato
               </p>
               <p className="mt-0.5 font-mono tabular-nums font-bold text-slate-900">
@@ -666,8 +734,12 @@ export function RankingView({
               </p>
             </div>
 
-            <div className="bg-slate-50 rounded-xl px-3 py-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
                 Competidores no Relatório
               </p>
               <p className="mt-0.5 font-mono tabular-nums font-bold text-slate-900">
@@ -677,8 +749,12 @@ export function RankingView({
               </p>
             </div>
 
-            <div className="bg-slate-50 rounded-xl px-3 py-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
                 Pontuação por Etapa
               </p>
               <p className="mt-0.5 font-medium text-slate-800">
@@ -686,8 +762,12 @@ export function RankingView({
               </p>
             </div>
 
-            <div className="bg-slate-50 rounded-xl px-3 py-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
                 Base de Aproveitamento
               </p>
               <p className="mt-0.5 font-mono tabular-nums font-bold text-emerald-800">
@@ -707,25 +787,52 @@ export function RankingView({
             </p>
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-            {/* Tablet & Desktop General / Top 30 Ranking Table */}
-            <div className="hidden sm:block overflow-x-auto">
+          <div
+            className={`relative bg-white border border-slate-200 rounded-xl overflow-hidden ${
+              isCanarioModality ? 'print:overflow-visible' : ''
+            }`}
+          >
+            {isCanarioModality && canarioWatermarkUrl && (
+              <img
+                src={canarioWatermarkUrl}
+                alt=""
+                aria-hidden="true"
+                className="hidden print:block print-color-exact pointer-events-none select-none absolute inset-0 m-auto w-[72%] max-w-[460px] max-h-[88%] object-contain opacity-[0.30]"
+              />
+            )}
+
+            {/* Tablet & Desktop General / Top Ranking Table */}
+            <div
+              className={`relative z-10 hidden sm:block overflow-x-auto ${
+                isCanarioModality ? 'print:block print:overflow-visible' : ''
+              }`}
+            >
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                    <th className="py-2.5 px-3 w-16">Pos.</th>
-                    <th className="py-2.5 px-3">Ave</th>
-                    <th className="py-2.5 px-3 hidden lg:table-cell">Proprietário</th>
-                    <th className="py-2.5 px-3 text-right">
+                  <tr
+                    className={`border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600 ${
+                      isCanarioModality
+                        ? 'print:bg-transparent print:text-sm print:font-bold print:text-slate-800'
+                        : ''
+                    }`}
+                  >
+                    <th className={`py-2 px-2.5 w-14 ${isCanarioModality ? 'print:py-2.5 print:px-3 print:w-16' : ''}`}>Pos.</th>
+                    <th className={`py-2 px-2.5 ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>Ave</th>
+                    <th className={`py-2 px-2.5 hidden lg:table-cell ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>Proprietário</th>
+                    <th className={`py-2 px-2.5 text-right ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>
                       {isTimeModality ? 'Tempo' : 'Cantos'}
                     </th>
-                    <th className="py-2.5 px-3 text-right">Pontos</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <th className={`py-2 px-2.5 text-right ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>Pontos</th>
+                    <th className={`py-2 px-2.5 text-right whitespace-nowrap ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>
                       {approvalHeaderLabel}
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                <tbody
+                  className={`divide-y divide-slate-100 text-xs sm:text-sm ${
+                    isCanarioModality ? 'print:divide-slate-200/80 print:text-base' : ''
+                  }`}
+                >
                   {displayedGeneralRows.map((row, idx) => {
                     const isExpanded = expandedBirdId === row.bird.id;
                     const rowPercent = calculateApprovalPercent(
@@ -741,15 +848,27 @@ export function RankingView({
                           }
                           className="hover:bg-slate-50/80 transition-colors cursor-pointer"
                         >
-                          <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-slate-900">
+                          <td
+                            className={`py-1.5 px-2.5 font-mono tabular-nums font-bold text-slate-900 ${
+                              isCanarioModality ? 'print:py-2.5 print:px-3 print:text-lg' : ''
+                            }`}
+                          >
                             {row.position}º
                             {memberFilter !== 'all' && (
-                              <span className="ml-1 text-[11px] font-normal text-slate-400">
+                              <span
+                                className={`ml-1 text-[11px] font-normal text-slate-400 ${
+                                  isCanarioModality ? 'print:text-xs' : ''
+                                }`}
+                              >
                                 (#{idx + 1})
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 font-semibold text-slate-900">
+                          <td
+                            className={`py-1.5 px-2.5 font-semibold text-slate-900 ${
+                              isCanarioModality ? 'print:py-2.5 print:px-3 print:font-bold' : ''
+                            }`}
+                          >
                             <span className="inline-flex items-center gap-1">
                               <span>{row.bird.name}</span>
                               {row.stageBreakdowns.length > 0 &&
@@ -759,28 +878,48 @@ export function RankingView({
                                   <ChevronDown className="w-3.5 h-3.5 text-slate-400 print:hidden" />
                                 ))}
                             </span>
-                            <span className="block lg:hidden text-[11px] font-normal text-slate-500">
+                            <span
+                              className={`block lg:hidden text-[11px] font-normal text-slate-500 ${
+                                isCanarioModality ? 'print:text-xs' : ''
+                              }`}
+                            >
                               {row.bird.ownerName}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 text-slate-700 hidden lg:table-cell">
+                          <td
+                            className={`py-1.5 px-2.5 text-slate-700 hidden lg:table-cell ${
+                              isCanarioModality ? 'print:py-2.5 print:px-3' : ''
+                            }`}
+                          >
                             {row.bird.ownerName}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                          <td
+                            className={`py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700 ${
+                              isCanarioModality ? 'print:py-2.5 print:px-3 print:font-semibold' : ''
+                            }`}
+                          >
                             {formatScoreValue(row.totalSongs, modality)}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                          <td
+                            className={`py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap ${
+                              isCanarioModality ? 'print:py-2.5 print:px-3' : ''
+                            }`}
+                          >
                             {row.totalPoints} pts
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-emerald-800 whitespace-nowrap">
+                          <td
+                            className={`py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-emerald-800 whitespace-nowrap ${
+                              isCanarioModality ? 'print:py-2.5 print:px-3' : ''
+                            }`}
+                          >
                             {formatPercentPtBr(rowPercent)}
                           </td>
                         </tr>
 
                         {isExpanded && row.stageBreakdowns.length > 0 && (
-                          <tr key={`${row.bird.id}-detail`} className="bg-emerald-50/30">
-                            <td colSpan={6} className="px-4 py-2.5">
-                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          <tr key={`${row.bird.id}-detail`} className="bg-emerald-50/50">
+                            <td colSpan={6} className="px-3 py-2">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
                                 {row.stageBreakdowns.map((b, bIdx) => {
                                   const cumulativePts = row.stageBreakdowns
                                     .slice(0, bIdx + 1)
@@ -793,7 +932,9 @@ export function RankingView({
                                   return (
                                     <div
                                       key={b.stageId}
-                                      className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                                      className={`bg-emerald-50/90 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs ${
+                                        isCanarioModality ? 'print:text-sm' : ''
+                                      }`}
                                     >
                                       <div className="min-w-0">
                                         <p className="font-semibold text-emerald-950 truncate">
@@ -802,7 +943,11 @@ export function RankingView({
                                             ? `${b.position}º`
                                             : '—'}
                                         </p>
-                                        <p className="text-emerald-800/80 font-mono tabular-nums text-[11px]">
+                                        <p
+                                          className={`text-[11px] text-emerald-800/80 font-mono tabular-nums ${
+                                            isCanarioModality ? 'print:text-xs' : ''
+                                          }`}
+                                        >
                                           {part1Minutes}m: {formatScoreValue(b.part1Songs, modality)} ·{' '}
                                           {part2Minutes}m: {formatScoreValue(b.part2Songs, modality)} · Acum:{' '}
                                           {formatPercentPtBr(stagePct)}
@@ -827,8 +972,12 @@ export function RankingView({
               </table>
             </div>
 
-            {/* Mobile Compact General / Top 30 Ranking Cards */}
-            <ul className="sm:hidden divide-y divide-slate-100">
+            {/* Mobile Compact General / Top Ranking Cards */}
+            <ul
+              className={`relative z-10 sm:hidden divide-y divide-slate-100 ${
+                isCanarioModality ? 'print:hidden' : ''
+              }`}
+            >
               {displayedGeneralRows.map((row, idx) => {
                 const isExpanded = expandedBirdId === row.bird.id;
                 const rowPercent = calculateApprovalPercent(
@@ -837,7 +986,7 @@ export function RankingView({
                   scoringPositions
                 );
                 return (
-                  <li key={row.bird.id} className="p-3 space-y-1.5">
+                  <li key={row.bird.id} className="px-2.5 py-2 space-y-1">
                     <button
                       type="button"
                       onClick={() =>
@@ -846,21 +995,21 @@ export function RankingView({
                       className="w-full text-left flex items-start justify-between gap-2 cursor-pointer"
                     >
                       <div className="flex items-baseline gap-2 min-w-0">
-                        <span className="font-mono tabular-nums text-base font-bold text-slate-900 shrink-0">
+                        <span className="font-mono tabular-nums text-sm font-bold text-slate-900 shrink-0">
                           {row.position}º
                         </span>
                         <div className="min-w-0">
-                          <p className="font-display text-sm font-bold text-slate-900 truncate">
+                          <p className="font-display text-xs font-bold text-slate-900 truncate">
                             {row.bird.name}
                           </p>
-                          <p className="text-[11px] text-slate-600 truncate">
+                          <p className="text-[11px] text-slate-500 truncate">
                             {row.bird.ownerName}
                           </p>
                         </div>
                       </div>
 
                       <div className="text-right shrink-0">
-                        <p className="font-mono tabular-nums text-sm font-bold text-emerald-800 leading-tight">
+                        <p className="font-mono tabular-nums text-xs font-bold text-emerald-800 leading-tight">
                           {formatPercentPtBr(rowPercent)}
                         </p>
                         <p className="font-mono tabular-nums text-[11px] font-semibold text-slate-700">
@@ -873,7 +1022,7 @@ export function RankingView({
                     <div className="flex items-center justify-between text-[11px] text-slate-600">
                       <span>
                         {isTimeModality ? 'Tempo:' : 'Cantos:'}{' '}
-                        <strong className="font-mono tabular-nums text-slate-900">
+                        <strong className="font-mono tabular-nums text-slate-800">
                           {formatScoreValue(row.totalSongs, modality)}
                         </strong>
                       </span>
@@ -885,7 +1034,7 @@ export function RankingView({
                     </div>
 
                     {isExpanded && row.stageBreakdowns.length > 0 && (
-                      <div className="pt-2 space-y-1.5 border-t border-emerald-100">
+                      <div className="pt-1.5 space-y-1 border-t border-emerald-100">
                         {row.stageBreakdowns.map((b, bIdx) => {
                           const cumulativePts = row.stageBreakdowns
                             .slice(0, bIdx + 1)
@@ -898,7 +1047,7 @@ export function RankingView({
                           return (
                             <div
                               key={b.stageId}
-                              className="flex items-center justify-between text-[11px] bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2"
+                              className="flex items-center justify-between text-[11px] bg-emerald-50/90 border border-emerald-200 rounded-lg px-2.5 py-1.5"
                             >
                               <span className="text-emerald-950 font-medium">
                                 E{String(b.stageNumber).padStart(2, '0')} (
@@ -924,59 +1073,120 @@ export function RankingView({
           </div>
         )
       ) : !activeStage ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-600">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs sm:text-sm text-slate-600">
           Cadastre etapas para visualizar relatórios individuais.
         </div>
       ) : filteredStage.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-600">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs sm:text-sm text-slate-600">
           Nenhum competidor registrado nesta etapa para o filtro selecionado.
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-          <div className="hidden sm:block overflow-x-auto">
+        <div
+          className={`relative bg-white border border-slate-200 rounded-xl overflow-hidden ${
+            isCanarioModality ? 'print:overflow-visible' : ''
+          }`}
+        >
+          {isCanarioModality && canarioWatermarkUrl && (
+            <img
+              src={canarioWatermarkUrl}
+              alt=""
+              aria-hidden="true"
+              className="hidden print:block print-color-exact pointer-events-none select-none absolute inset-0 m-auto w-[72%] max-w-[460px] max-h-[88%] object-contain opacity-[0.30]"
+            />
+          )}
+
+          <div
+            className={`relative z-10 hidden sm:block overflow-x-auto ${
+              isCanarioModality ? 'print:block print:overflow-visible' : ''
+            }`}
+          >
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                  <th className="py-2.5 px-3 w-16">Pos.</th>
-                  <th className="py-2.5 px-3 w-20">Estaca</th>
-                  <th className="py-2.5 px-3">Nome da Ave</th>
-                  <th className="py-2.5 px-3 hidden lg:table-cell">Proprietário</th>
-                  <th className="py-2.5 px-3 text-right">{part1Minutes}m</th>
-                  <th className="py-2.5 px-3 text-right">{part2Minutes}m</th>
-                  <th className="py-2.5 px-3 text-right">Pontos</th>
+                <tr
+                  className={`border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600 ${
+                    isCanarioModality
+                      ? 'print:bg-transparent print:text-sm print:font-bold print:text-slate-800'
+                      : ''
+                  }`}
+                >
+                  <th className={`py-2 px-2.5 w-14 ${isCanarioModality ? 'print:py-2.5 print:px-3 print:w-16' : ''}`}>Pos.</th>
+                  <th className={`py-2 px-2.5 w-16 ${isCanarioModality ? 'print:py-2.5 print:px-3 print:w-20' : ''}`}>Estaca</th>
+                  <th className={`py-2 px-2.5 ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>Nome da Ave</th>
+                  <th className={`py-2 px-2.5 hidden lg:table-cell ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>Proprietário</th>
+                  <th className={`py-2 px-2.5 text-right ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>{part1Minutes}m</th>
+                  <th className={`py-2 px-2.5 text-right ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>{part2Minutes}m</th>
+                  <th className={`py-2 px-2.5 text-right ${isCanarioModality ? 'print:py-2.5 print:px-3' : ''}`}>Pontos</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+              <tbody
+                className={`divide-y divide-slate-100 text-xs sm:text-sm ${
+                  isCanarioModality ? 'print:divide-slate-200/80 print:text-base' : ''
+                }`}
+              >
                 {filteredStage.map((row, idx) => (
-                  <tr key={row.entry.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-slate-900">
+                  <tr key={row.entry.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td
+                      className={`py-1.5 px-2.5 font-mono tabular-nums font-bold text-slate-900 ${
+                        isCanarioModality ? 'print:py-2.5 print:px-3 print:text-lg' : ''
+                      }`}
+                    >
                       {row.entry.part1Songs >= minPart1ToScore ? `${row.position}º` : '—'}
                       {memberFilter !== 'all' && row.entry.part1Songs >= minPart1ToScore && (
-                        <span className="ml-1 text-[11px] font-normal text-slate-400">
+                        <span
+                          className={`ml-1 text-[11px] font-normal text-slate-400 ${
+                            isCanarioModality ? 'print:text-xs' : ''
+                          }`}
+                        >
                           (#{idx + 1})
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700">
+                    <td
+                      className={`py-1.5 px-2.5 font-mono tabular-nums text-slate-700 ${
+                        isCanarioModality ? 'print:py-2.5 print:px-3' : ''
+                      }`}
+                    >
                       {row.entry.stakeNumber || '—'}
                     </td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">
+                    <td
+                      className={`py-1.5 px-2.5 font-semibold text-slate-900 ${
+                        isCanarioModality ? 'print:py-2.5 print:px-3 print:font-bold' : ''
+                      }`}
+                    >
                       {row.bird.name}
-                      <span className="block lg:hidden text-[11px] font-normal text-slate-500">
+                      <span
+                        className={`block lg:hidden text-[11px] font-normal text-slate-500 ${
+                          isCanarioModality ? 'print:text-xs' : ''
+                        }`}
+                      >
                         {row.bird.ownerName}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-700 hidden lg:table-cell">
+                    <td
+                      className={`py-1.5 px-2.5 text-slate-700 hidden lg:table-cell ${
+                        isCanarioModality ? 'print:py-2.5 print:px-3' : ''
+                      }`}
+                    >
                       {row.bird.ownerName}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                    <td
+                      className={`py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700 ${
+                        isCanarioModality ? 'print:py-2.5 print:px-3 print:font-semibold' : ''
+                      }`}
+                    >
                       {formatScoreValue(row.entry.part1Songs, modality)}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                    <td
+                      className={`py-1.5 px-2.5 text-right font-mono tabular-nums font-semibold text-slate-900 ${
+                        isCanarioModality ? 'print:py-2.5 print:px-3 print:font-bold' : ''
+                      }`}
+                    >
                       {formatScoreValue(row.entry.part2Songs, modality)}
                     </td>
                     <td
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
+                      className={`py-1.5 px-2.5 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
+                        isCanarioModality ? 'print:py-2.5 print:px-3' : ''
+                      } ${
                         row.entry.part1Songs >= minPart1ToScore
                           ? 'text-emerald-800'
                           : 'text-slate-400 font-normal'
@@ -990,20 +1200,24 @@ export function RankingView({
             </table>
           </div>
 
-          <ul className="sm:hidden divide-y divide-slate-100">
+          <ul
+            className={`relative z-10 sm:hidden divide-y divide-slate-100 ${
+              isCanarioModality ? 'print:hidden' : ''
+            }`}
+          >
             {filteredStage.map((row) => (
-              <li key={row.entry.id} className="p-3 space-y-1.5">
+              <li key={row.entry.id} className="px-2.5 py-2 space-y-1">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-baseline gap-2 min-w-0">
-                    <span className="font-mono tabular-nums text-base font-bold text-slate-900">
+                    <span className="font-mono tabular-nums text-sm font-bold text-slate-900">
                       {row.entry.part1Songs >= minPart1ToScore ? `${row.position}º` : '—'}
                     </span>
                     <div className="min-w-0">
-                      <p className="font-display text-sm font-bold text-slate-900 truncate">
+                      <p className="font-display text-xs font-bold text-slate-900 truncate">
                         {row.bird.name}
                       </p>
-                      <p className="text-[11px] text-slate-600 truncate">
-                        <span className="font-mono font-medium text-slate-800">
+                      <p className="text-[11px] text-slate-500 truncate">
+                        <span className="font-mono font-medium text-slate-700">
                           {row.entry.stakeNumber
                             ? `Estaca ${row.entry.stakeNumber}`
                             : 'Sem estaca'}
@@ -1014,7 +1228,7 @@ export function RankingView({
                     </div>
                   </div>
                   <span
-                    className={`font-mono tabular-nums text-sm font-bold shrink-0 ${
+                    className={`font-mono tabular-nums text-xs font-bold shrink-0 ${
                       row.entry.part1Songs >= minPart1ToScore
                         ? 'text-emerald-800'
                         : 'text-slate-400 font-normal'

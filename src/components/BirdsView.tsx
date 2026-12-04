@@ -413,9 +413,9 @@ export function BirdsView({
   };
 
   return (
-    <div className="space-y-2.5 sm:space-y-3">
+    <div className="space-y-2 sm:space-y-2.5">
       {readOnly && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800">
           <Lock className="w-3.5 h-3.5 text-slate-700 shrink-0" />
           <span>
             <strong>Campeonato encerrado:</strong> o cadastro de aves está em modo somente leitura. Toque em uma ave para consultar ou exportar a ficha estatística.
@@ -426,13 +426,13 @@ export function BirdsView({
       {/* Compact Page Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
             {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
           </p>
-          <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 truncate">
+          <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
             Aves e Competidores
           </h1>
-          <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+          <p className="text-[11px] text-slate-500 truncate">
             Toque no nome da ave para ver o desempenho anual.
           </p>
         </div>
@@ -441,7 +441,7 @@ export function BirdsView({
           <button
             type="button"
             onClick={openCreateModal}
-            className="min-h-[38px] px-3 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Cadastrar Ave</span>
@@ -450,16 +450,16 @@ export function BirdsView({
       </div>
 
       {/* Compact Search & Filter Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <div className="bg-white border border-slate-200 rounded-xl p-2 sm:p-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2">
+        <div className="relative flex-1 md:max-w-md min-w-0">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar ave ou proprietário..."
             aria-label="Buscar aves por nome ou proprietário"
-            className="w-full min-h-[38px] pl-8 pr-3 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
+            className="w-full min-h-[34px] pl-8 pr-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
           />
         </div>
 
@@ -535,22 +535,22 @@ export function BirdsView({
           </button>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {/* Tablet & Desktop Compact Table */}
           <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
-                  <th className="py-2 px-3">Nome da Ave</th>
-                  <th className="py-2 px-3">Proprietário</th>
-                  <th className="py-2 px-3">Vínculo</th>
-                  {!readOnly && <th className="py-2 px-3 text-right">Ações</th>}
+                  <th className="py-1.5 px-2.5">Nome da Ave</th>
+                  <th className="py-1.5 px-2.5">Proprietário</th>
+                  <th className="py-1.5 px-2.5">Vínculo</th>
+                  {!readOnly && <th className="py-1.5 px-2.5 text-right">Ações</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
                 {filteredBirds.map((bird) => (
                   <tr key={bird.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-1.5 px-3">
+                    <td className="py-1.5 px-2.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -568,8 +568,8 @@ export function BirdsView({
                         )}
                       </button>
                     </td>
-                    <td className="py-1.5 px-3 text-slate-700">{bird.ownerName}</td>
-                    <td className="py-1.5 px-3 whitespace-nowrap">
+                    <td className="py-1.5 px-2.5 text-slate-700">{bird.ownerName}</td>
+                    <td className="py-1.5 px-2.5 whitespace-nowrap">
                       <span
                         className={
                           bird.isMember
@@ -581,7 +581,7 @@ export function BirdsView({
                       </span>
                     </td>
                     {!readOnly && (
-                      <td className="py-1 px-3 text-right">
+                      <td className="py-1 px-2.5 text-right">
                         {confirmDeleteId === bird.id ? (
                           <div className="inline-flex items-center gap-1.5">
                             <span className="text-[11px] text-slate-600">Excluir?</span>
@@ -591,14 +591,14 @@ export function BirdsView({
                                 onDeleteBird(bird.id);
                                 setConfirmDeleteId(null);
                               }}
-                              className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                              className="px-2 py-0.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer"
                             >
                               Sim
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              className="px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
                             >
                               Não
                             </button>
@@ -609,7 +609,7 @@ export function BirdsView({
                               type="button"
                               onClick={() => openEditModal(bird)}
                               aria-label={`Editar ${bird.name}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                              className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
@@ -617,7 +617,7 @@ export function BirdsView({
                               type="button"
                               onClick={() => setConfirmDeleteId(bird.id)}
                               aria-label={`Excluir ${bird.name}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                              className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -634,7 +634,7 @@ export function BirdsView({
           {/* Mobile Ultra-Compact Rows */}
           <ul className="sm:hidden divide-y divide-slate-100">
             {filteredBirds.map((bird) => (
-              <li key={bird.id} className="px-3 py-2 space-y-1.5">
+              <li key={bird.id} className="px-2.5 py-1.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <button
@@ -643,7 +643,7 @@ export function BirdsView({
                         setExportStatsError(null);
                         setPerformanceBirdId(bird.id);
                       }}
-                      className="font-display text-sm font-bold text-slate-900 hover:text-emerald-800 hover:underline text-left cursor-pointer inline-flex items-center gap-1.5 flex-wrap max-w-full"
+                      className="font-display text-xs font-bold text-slate-900 hover:text-emerald-800 hover:underline text-left cursor-pointer inline-flex items-center gap-1.5 flex-wrap max-w-full"
                     >
                       <span className="truncate">{bird.name}</span>
                       {duplicateNameKeys.has(normalizeBirdName(bird.name)) && (
@@ -653,7 +653,7 @@ export function BirdsView({
                         </span>
                       )}
                     </button>
-                    <p className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-1.5 leading-tight">
+                    <p className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-1 leading-tight">
                       <span className="truncate">{bird.ownerName}</span>
                       <span aria-hidden="true">·</span>
                       <span
@@ -674,7 +674,7 @@ export function BirdsView({
                         type="button"
                         onClick={() => openEditModal(bird)}
                         aria-label={`Editar ${bird.name}`}
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -684,7 +684,7 @@ export function BirdsView({
                           setConfirmDeleteId(confirmDeleteId === bird.id ? null : bird.id)
                         }
                         aria-label={`Excluir ${bird.name}`}
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                        className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -733,17 +733,17 @@ export function BirdsView({
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4"
         >
           <div className="w-full sm:max-w-2xl max-h-[90vh] flex flex-col bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xl">
-            <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 shrink-0" />
+            <div className="sm:hidden w-10 h-1 bg-slate-300 rounded-full mx-auto mt-2.5 shrink-0" />
 
-            <div className="px-4 py-3 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
+            <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
                   {championshipName} · {seasonYear} · Ficha Estatística
                 </p>
-                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+                <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
                   {performanceBird.name}
                 </h2>
-                <p className="text-xs text-slate-600 truncate">
+                <p className="text-[11px] text-slate-600 truncate">
                   <span>{performanceBird.ownerName}</span>
                   <span aria-hidden="true"> · </span>
                   <span
@@ -761,66 +761,66 @@ export function BirdsView({
                 type="button"
                 onClick={() => setPerformanceBirdId(null)}
                 aria-label="Fechar estatísticas"
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Season Summary Cards */}
-            <div className="px-4 py-3 bg-white border-b border-slate-100 grid grid-cols-2 sm:grid-cols-5 gap-2 shrink-0">
-              <div className="col-span-2 sm:col-span-1 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+            <div className="px-3 py-2 bg-white border-b border-slate-100 grid grid-cols-2 sm:grid-cols-5 gap-1.5 shrink-0">
+              <div className="col-span-2 sm:col-span-1 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                 <p className="text-[10px] font-medium text-emerald-800">Colocação Atual</p>
-                <p className="font-mono tabular-nums text-sm font-bold text-emerald-950">
+                <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950">
                   {birdSeasonPerformance.currentPosition !== null
                     ? `${birdSeasonPerformance.currentPosition}º`
                     : '—'}
                   {birdSeasonPerformance.currentPosition !== null && (
-                    <span className="ml-1 text-[11px] font-normal text-emerald-800">
+                    <span className="ml-1 text-[10px] font-normal text-emerald-800">
                       de {birdSeasonPerformance.totalRankedBirds}
                     </span>
                   )}
                 </p>
               </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                 <p className="text-[10px] font-medium text-emerald-800">Etapas</p>
-                <p className="font-mono tabular-nums text-sm font-bold text-emerald-950">
+                <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950">
                   {birdSeasonPerformance.stagesDisputed}
                   <span className="ml-1 text-[10px] font-normal text-emerald-800">
                     ({birdSeasonPerformance.scoredStagesCount} pont.)
                   </span>
                 </p>
               </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                 <p className="text-[10px] font-medium text-emerald-800">Pontos</p>
-                <p className="font-mono tabular-nums text-sm font-bold text-emerald-900">
+                <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-900">
                   {birdSeasonPerformance.totalPoints} pts
                 </p>
               </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                 <p className="text-[10px] font-medium text-emerald-800">
                   {isTimeModality ? 'Tempo Total' : 'Cantos'}
                 </p>
-                <p className="font-mono tabular-nums text-sm font-bold text-emerald-950">
+                <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950">
                   {formatScoreValue(birdSeasonPerformance.totalSongs, modality)}
                 </p>
               </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                 <p className="text-[10px] font-medium text-emerald-800">Aprov.</p>
-                <p className="font-mono tabular-nums text-sm font-bold text-emerald-900">
+                <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-900">
                   {formatPercentPtBr(birdSeasonPerformance.approvalPercent)}
                 </p>
               </div>
             </div>
 
             {/* Averages, Records & Stage-by-Stage Breakdown */}
-            <div className="overflow-y-auto flex-1 p-3 sm:p-4 space-y-3">
+            <div className="overflow-y-auto flex-1 p-2.5 sm:p-3 space-y-2.5">
               {/* Detailed Season Averages & Records */}
-              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-900 mb-2">
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-900 mb-1.5">
                   Médias, Totais e Recordes na Temporada
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   <div className="bg-white/90 border border-emerald-100 rounded-lg px-2.5 py-1.5">
                     <p className="text-[10px] font-medium text-emerald-800">Total {part1Minutes} min</p>
                     <p className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950">
@@ -892,7 +892,7 @@ export function BirdsView({
                   birdSeasonPerformance.stageRows.map((row) => (
                     <div
                       key={row.stage.id}
-                      className={`rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                      className={`rounded-xl border px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 ${
                         row.participated
                           ? 'bg-emerald-50 border-emerald-200'
                           : 'bg-emerald-50/40 border-emerald-100'
@@ -929,20 +929,20 @@ export function BirdsView({
                           </div>
 
                           <div className="grid grid-cols-2 gap-1.5">
-                            <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-200 bg-white">
-                              <span className="text-[11px] font-semibold text-emerald-800 whitespace-nowrap">
+                            <div className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg border border-emerald-200 bg-white">
+                              <span className="text-[10px] font-semibold text-emerald-800 whitespace-nowrap">
                                 {part1Minutes}m
                               </span>
-                              <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950">
+                              <span className="font-mono tabular-nums text-xs font-bold text-emerald-950">
                                 {formatScoreValue(row.part1Songs, modality)}
                               </span>
                             </div>
 
-                            <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-200 bg-white">
-                              <span className="text-[11px] font-semibold text-emerald-800 whitespace-nowrap">
+                            <div className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg border border-emerald-200 bg-white">
+                              <span className="text-[10px] font-semibold text-emerald-800 whitespace-nowrap">
                                 {part2Minutes}m
                               </span>
-                              <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950">
+                              <span className="font-mono tabular-nums text-xs font-bold text-emerald-950">
                                 {formatScoreValue(row.part2Songs, modality)}
                               </span>
                             </div>
@@ -960,7 +960,7 @@ export function BirdsView({
             </div>
 
             {/* Sticky Export Footer */}
-            <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 {exportStatsError ? (
                   <p role="alert" className="text-[11px] font-medium text-red-700">
@@ -973,16 +973,16 @@ export function BirdsView({
                 )}
               </div>
 
-              <div className="flex items-center gap-2 ml-auto">
+              <div className="flex items-center gap-1.5 ml-auto">
                 <button
                   type="button"
                   disabled={exportingStatsType !== null}
                   onClick={() => void handleExportBirdStats('png')}
-                  className="min-h-[38px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-colors disabled:opacity-60 cursor-pointer"
+                  className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   <ImageDown className="w-3.5 h-3.5" />
                   <span>
-                    {exportingStatsType === 'png' ? 'Gerando PNG...' : 'Baixar PNG'}
+                    {exportingStatsType === 'png' ? 'Gerando...' : 'Baixar PNG'}
                   </span>
                 </button>
 
@@ -990,11 +990,11 @@ export function BirdsView({
                   type="button"
                   disabled={exportingStatsType !== null}
                   onClick={() => void handleExportBirdStats('pdf')}
-                  className="min-h-[38px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors disabled:opacity-60 cursor-pointer"
+                  className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>
-                    {exportingStatsType === 'pdf' ? 'Gerando PDF...' : 'Baixar PDF'}
+                    {exportingStatsType === 'pdf' ? 'Gerando...' : 'Baixar PDF'}
                   </span>
                 </button>
               </div>
@@ -1012,26 +1012,26 @@ export function BirdsView({
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4"
         >
           <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xl">
-            <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3" />
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-slate-900">
+            <div className="sm:hidden w-10 h-1 bg-slate-300 rounded-full mx-auto mt-2.5" />
+            <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
                 {editingBird ? 'Editar Competidor' : 'Nova Ave Competidora'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 aria-label="Fechar formulário"
-                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-4 space-y-3.5">
+            <form onSubmit={handleSubmit} className="p-3.5 space-y-2.5">
               {formError && (
                 <div
                   role="alert"
-                  className="p-2.5 text-xs font-medium text-red-900 bg-red-50 border border-red-200 rounded-xl"
+                  className="p-2 text-xs font-medium text-red-900 bg-red-50 border border-red-200 rounded-lg"
                 >
                   {formError}
                 </div>
@@ -1040,7 +1040,7 @@ export function BirdsView({
               <div>
                 <label
                   htmlFor="bird-name"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  className="block text-[11px] font-semibold text-slate-700 mb-1"
                 >
                   Nome da Ave
                 </label>
@@ -1055,7 +1055,7 @@ export function BirdsView({
                     if (formError) setFormError(null);
                   }}
                   placeholder="Ex.: Trovão Dourado"
-                  className={`w-full min-h-[40px] px-3 py-1.5 text-sm text-slate-900 bg-slate-50 border rounded-xl focus:outline-none focus:bg-white focus:ring-2 ${
+                  className={`w-full min-h-[36px] px-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border rounded-lg focus:outline-none focus:bg-white focus:ring-2 ${
                     sameNameMatches.length > 0
                       ? 'border-amber-400 focus:ring-amber-600'
                       : 'border-slate-200 focus:ring-emerald-700'
@@ -1104,7 +1104,7 @@ export function BirdsView({
               <div>
                 <label
                   htmlFor="bird-owner"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  className="block text-[11px] font-semibold text-slate-700 mb-1"
                 >
                   Nome do Proprietário
                 </label>
@@ -1115,19 +1115,19 @@ export function BirdsView({
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
                   placeholder="Ex.: Carlos Eduardo Mendes"
-                  className="w-full min-h-[40px] px-3 py-1.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
+                  className="w-full min-h-[36px] px-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
                 />
               </div>
 
               <div>
-                <span className="block text-xs font-semibold text-slate-700 mb-1">
+                <span className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Proprietário é Sócio da Instituição?
                 </span>
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+                <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80">
                   <button
                     type="button"
                     onClick={() => setIsMember(true)}
-                    className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                    className={`min-h-[34px] rounded-md text-xs font-medium transition-colors cursor-pointer ${
                       isMember
                         ? 'bg-white text-emerald-800 shadow-xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1138,7 +1138,7 @@ export function BirdsView({
                   <button
                     type="button"
                     onClick={() => setIsMember(false)}
-                    className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                    className={`min-h-[34px] rounded-md text-xs font-medium transition-colors cursor-pointer ${
                       !isMember
                         ? 'bg-white text-slate-900 shadow-xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1153,13 +1153,13 @@ export function BirdsView({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+                  className="min-h-[36px] px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className={`min-h-[40px] px-4 py-1.5 text-xs sm:text-sm font-semibold text-white rounded-xl cursor-pointer ${
+                  className={`min-h-[36px] px-3.5 py-1 text-xs font-semibold text-white rounded-lg cursor-pointer ${
                     sameNameMatches.length > 0 && confirmSameName
                       ? 'bg-amber-700 hover:bg-amber-800'
                       : 'bg-emerald-700 hover:bg-emerald-800'

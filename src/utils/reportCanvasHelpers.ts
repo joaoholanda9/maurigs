@@ -94,6 +94,86 @@ export function trimTransparentImageCanvas(
   }
 }
 
+export const CANARIO_WATERMARK_URL = '/assets/aistudio/CT.Fundo_69dfbb88.png';
+
+export async function loadEnhancedWatermarkCanvas(
+  src: string,
+  tintRgb: [number, number, number],
+  alphaGamma = 0.54
+): Promise<HTMLCanvasElement | null> {
+  const img = await loadImageElement(src);
+  if (!img || img.naturalWidth === 0 || img.naturalHeight === 0) return null;
+
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const scanCanvas = document.createElement('canvas');
+  scanCanvas.width = w;
+  scanCanvas.height = h;
+  const sctx = scanCanvas.getContext('2d');
+  if (!sctx) return null;
+
+  sctx.clearRect(0, 0, w, h);
+  sctx.drawImage(img, 0, 0, w, h);
+
+  try {
+    const imgData = sctx.getImageData(0, 0, w, h);
+    const { data } = imgData;
+
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        const idx = rowOff + x * 4;
+        const a = data[idx + 3];
+        if (a <= 4) {
+          data[idx + 3] = 0;
+          continue;
+        }
+        const boostedAlpha = Math.min(
+          255,
+          Math.round(Math.pow(a / 255, alphaGamma) * 255)
+        );
+        data[idx] = tintRgb[0];
+        data[idx + 1] = tintRgb[1];
+        data[idx + 2] = tintRgb[2];
+        data[idx + 3] = boostedAlpha;
+
+        if (boostedAlpha > 8) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    sctx.putImageData(imgData, 0, 0);
+    if (maxX < minX || maxY < minY) return scanCanvas;
+
+    const pad = 4;
+    const sx = Math.max(0, minX - pad);
+    const sy = Math.max(0, minY - pad);
+    const sw = Math.min(w - sx, maxX - minX + 1 + pad * 2);
+    const sh = Math.min(h - sy, maxY - minY + 1 + pad * 2);
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = sw;
+    outCanvas.height = sh;
+    const octx = outCanvas.getContext('2d');
+    if (!octx) return scanCanvas;
+
+    octx.clearRect(0, 0, sw, sh);
+    octx.drawImage(scanCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    return outCanvas;
+  } catch {
+    return scanCanvas;
+  }
+}
+
 export function drawAutoFittedCellText(
   ctx: CanvasRenderingContext2D,
   text: string,
