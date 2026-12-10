@@ -58,6 +58,12 @@ export interface Stage {
   address: string;
   tiebreakMode: TiebreakMode;
   createdAt: string;
+  closedAt?: string;
+}
+
+export interface ClosedStageRecord {
+  championship: Championship;
+  stage: Stage;
 }
 
 export interface StageEntry {

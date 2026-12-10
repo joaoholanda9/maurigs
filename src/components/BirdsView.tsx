@@ -949,8 +949,8 @@ export function BirdsView({
                           </div>
                         </div>
                       ) : (
-                        <span className="text-xs text-emerald-700/70 shrink-0">
-                          Não participou
+                        <span className="text-xs text-emerald-700/70 shrink-0 text-right">
+                          Não participou ou Não pontuou
                         </span>
                       )}
                     </div>

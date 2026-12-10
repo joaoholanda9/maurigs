@@ -597,7 +597,7 @@ export async function exportReportToPng({
     const rowsBlockHeight = rows.length * rowStep;
     const footerHeight = 136;
 
-    const minBodyHeight = Math.max(rowsBlockHeight, 360);
+    const minBodyHeight = rows.length > 0 ? rowsBlockHeight : 180;
     const height =
       outerMargin +
       headerHeight +
@@ -925,9 +925,13 @@ export async function exportReportToPng({
 
     // 5. Centered Transparent Emblem Watermark behind Table (with Wireframe Fallback)
     const watermarkAreaH = tableHeaderHeight + 6 + minBodyHeight;
-    const wmTargetSize = Math.min(640, Math.max(400, watermarkAreaH * 0.72));
+    const wmTargetSize = Math.min(640, Math.max(160, watermarkAreaH * 0.85));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(paddingX, tableTop, tableWidth, watermarkAreaH);
+    ctx.clip();
     if (!watermarkCanvas) {
-      const wmColeiroSize = Math.min(820, Math.max(480, watermarkAreaH * 0.86));
+      const wmColeiroSize = Math.min(820, Math.max(220, watermarkAreaH * 0.92));
       drawWireframeSongbirdWatermark(
         ctx,
         width * 0.51,
@@ -944,11 +948,10 @@ export async function exportReportToPng({
       const wmX = width / 2 - wmW / 2;
       const wmY = tableTop + watermarkAreaH * 0.5 - wmH / 2;
 
-      ctx.save();
       ctx.globalAlpha = isCanarioModality ? 0.22 : 0.28;
       ctx.drawImage(watermarkCanvas, wmX, wmY, wmW, wmH);
-      ctx.restore();
     }
+    ctx.restore();
 
     // Compute scaled column widths inside tableWidth
     const availForCols = tableWidth - totalGaps;

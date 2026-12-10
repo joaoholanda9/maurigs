@@ -207,11 +207,26 @@ export async function renderTrincaPosterPng({
     const tableHeaderHeight = 36;
     const footerHeight = 96;
     const availBodyH = targetHeight - headerHeight - tableHeaderHeight - footerHeight;
-    const rowHeight = Math.min(
-      38,
-      Math.max(24, availBodyH / Math.max(rows.length, 1))
+    const maxStageParticipants = 30;
+    const minRowFor30 = availBodyH / maxStageParticipants;
+    const minInstagramBodyH = Math.max(
+      0,
+      566 - headerHeight - tableHeaderHeight - footerHeight
     );
-    const minBodyHeight = Math.max(availBodyH, Math.ceil(rows.length * rowHeight));
+    const rowHeight =
+      rows.length <= 0
+        ? 38
+        : rows.length > maxStageParticipants
+          ? minRowFor30
+          : Math.max(
+              minRowFor30,
+              Math.min(38, availBodyH / rows.length),
+              minInstagramBodyH / rows.length
+            );
+    const minBodyHeight =
+      rows.length > 0
+        ? Math.max(Math.ceil(rows.length * rowHeight), minInstagramBodyH)
+        : minInstagramBodyH;
     const height = headerHeight + tableHeaderHeight + minBodyHeight + footerHeight;
 
     const scale = 2;

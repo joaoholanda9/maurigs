@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   CalendarDays,
   Hash,
   Lock,
+  LockOpen,
   MapPin,
   Pencil,
   Plus,
@@ -44,7 +46,10 @@ interface StagesViewProps {
     }
   ) => { ok: boolean; error?: string };
   onDeleteStage: (id: string) => void;
+  onCloseStage: (stageId: string) => { ok: boolean; error?: string };
+  onReopenStage: (stageId: string) => { ok: boolean; error?: string };
   onOpenStageTournament: (stageId: string) => void;
+  onOpenHistoryStage?: (stageId: string) => void;
   onEnrollBird: (stageId: string, birdId: string, stakeNumber?: string) => void;
   onRemoveBirdFromStage: (stageId: string, birdId: string) => void;
   onUpdateStakeNumber: (entryId: string, stakeNumber: string) => void;
@@ -61,7 +66,10 @@ export function StagesView({
   onAddStage,
   onUpdateStage,
   onDeleteStage,
+  onCloseStage,
+  onReopenStage,
   onOpenStageTournament,
+  onOpenHistoryStage,
   onEnrollBird,
   onRemoveBirdFromStage,
   onUpdateStakeNumber,
@@ -69,6 +77,8 @@ export function StagesView({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStage, setEditingStage] = useState<Stage | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null);
+  const [confirmReopenId, setConfirmReopenId] = useState<string | null>(null);
 
   // Estacas modal state
   const [stakesStageId, setStakesStageId] = useState<string | null>(null);
@@ -173,7 +183,7 @@ export function StagesView({
   };
 
   const openEditModal = (stage: Stage) => {
-    if (readOnly) return;
+    if (readOnly || stage.closedAt) return;
     setEditingStage(stage);
     setStageNumber(stage.stageNumber);
     setName(stage.name);
@@ -188,15 +198,18 @@ export function StagesView({
     setNewBirdId('');
   };
 
+  const isStakesStageClosed = Boolean(stakesStage?.closedAt);
+  const isStakesReadOnly = readOnly || isStakesStageClosed;
+
   const handleEnrollWithStake = (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly || !stakesStage || !newBirdId) return;
+    if (isStakesReadOnly || !stakesStage || !newBirdId) return;
     onEnrollBird(stakesStage.id, newBirdId);
     setNewBirdId('');
   };
 
   const handleAutoNumberEmptyStakes = () => {
-    if (readOnly) return;
+    if (isStakesReadOnly) return;
     const usedNumbers = new Set(
       stakesStageEntries
         .map((i) => Number.parseInt(i.entry.stakeNumber, 10))
@@ -310,10 +323,16 @@ export function StagesView({
               enrolled: 0,
               withStake: 0,
             };
+            const isStageClosed = Boolean(stage.closedAt);
+            const isCardReadOnly = readOnly || isStageClosed;
             return (
               <article
                 key={stage.id}
-                className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-col justify-between gap-2.5"
+                className={`rounded-2xl p-3 flex flex-col justify-between gap-2.5 border ${
+                  isStageClosed
+                    ? 'bg-slate-50/80 border-slate-300'
+                    : 'bg-white border-slate-200'
+                }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
@@ -322,6 +341,12 @@ export function StagesView({
                         <span className="text-[11px] font-mono tabular-nums text-emerald-800 font-semibold">
                           Etapa {String(stage.stageNumber).padStart(2, '0')}
                         </span>
+                        {isStageClosed && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300">
+                            <Lock className="w-2.5 h-2.5" />
+                            Encerrada
+                          </span>
+                        )}
                         <span
                           className={`px-1.5 py-0.5 rounded-md font-mono tabular-nums text-[11px] font-bold border ${
                             stats.enrolled > 0
@@ -340,7 +365,7 @@ export function StagesView({
                       </h2>
                     </div>
 
-                    {!readOnly && (
+                    {!isCardReadOnly && (
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
@@ -352,11 +377,13 @@ export function StagesView({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setConfirmCloseId(null);
+                            setConfirmReopenId(null);
                             setConfirmDeleteId(
                               confirmDeleteId === stage.id ? null : stage.id
-                            )
-                          }
+                            );
+                          }}
                           aria-label={`Excluir ${stage.name}`}
                           className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                         >
@@ -405,25 +432,124 @@ export function StagesView({
                       </button>
                     </div>
                   </div>
+                ) : confirmCloseId === stage.id ? (
+                  <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 space-y-2">
+                    <p className="text-[11px] font-medium text-amber-950 leading-snug">
+                      Encerrar esta etapa? Apenas ela ficará em modo somente leitura no{' '}
+                      <strong>Histórico</strong>, enquanto o campeonato segue ativo.
+                    </p>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCloseId(null)}
+                        className="min-h-[30px] px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCloseStage(stage.id);
+                          setConfirmCloseId(null);
+                        }}
+                        className="min-h-[30px] px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg cursor-pointer"
+                      >
+                        <Lock className="w-3 h-3" />
+                        <span>Confirmar</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : confirmReopenId === stage.id ? (
+                  <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-2.5 space-y-2">
+                    <p className="text-[11px] font-medium text-emerald-950 leading-snug">
+                      Reabrir esta etapa para edição em Etapas e Mesa do Torneio?
+                    </p>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReopenId(null)}
+                        className="min-h-[30px] px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onReopenStage(stage.id);
+                          setConfirmReopenId(null);
+                        }}
+                        className="min-h-[30px] px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                      >
+                        <LockOpen className="w-3 h-3" />
+                        <span>Reabrir</span>
+                      </button>
+                    </div>
+                  </div>
                 ) : (
-                  <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openStakesModal(stage.id)}
-                      className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Hash className="w-3.5 h-3.5" />
-                      <span>Estacas ({stats.withStake})</span>
-                    </button>
+                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openStakesModal(stage.id)}
+                        className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Hash className="w-3.5 h-3.5" />
+                        <span>Estacas ({stats.withStake})</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onOpenStageTournament(stage.id)}
-                      className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <span>Abrir Mesa</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenStageTournament(stage.id)}
+                        className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <span>{isStageClosed ? 'Consultar Mesa' : 'Abrir Mesa'}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {!readOnly && (
+                      isStageClosed ? (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {onOpenHistoryStage && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenHistoryStage(stage.id)}
+                              className="min-h-[32px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                              <span>Ver Histórico</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              setConfirmCloseId(null);
+                              setConfirmReopenId(stage.id);
+                            }}
+                            className={`min-h-[32px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
+                              onOpenHistoryStage ? '' : 'col-span-2'
+                            }`}
+                          >
+                            <LockOpen className="w-3.5 h-3.5" />
+                            <span>Reabrir Etapa</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            setConfirmReopenId(null);
+                            setConfirmCloseId(stage.id);
+                          }}
+                          className="w-full min-h-[32px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-amber-700" />
+                          <span>Encerrar Etapa</span>
+                        </button>
+                      )
+                    )}
                   </div>
                 )}
               </article>
@@ -461,8 +587,18 @@ export function StagesView({
               </button>
             </div>
 
+            {/* Read-only notice for closed stage inside stakes modal */}
+            {isStakesStageClosed && (
+              <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-950 shrink-0">
+                <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>
+                  <strong>Etapa encerrada:</strong> estacas e inscrições em modo somente leitura.
+                </span>
+              </div>
+            )}
+
             {/* Enroll Bird by Entry Order Form */}
-            {!readOnly && (
+            {!isStakesReadOnly && (
               <form
                 onSubmit={handleEnrollWithStake}
                 className="p-3 bg-slate-50/80 border-b border-slate-200 space-y-2 shrink-0"
@@ -535,7 +671,7 @@ export function StagesView({
                       </button>
                     </div>
 
-                    {!readOnly &&
+                    {!isStakesReadOnly &&
                       stakesStageEntries.some((i) => i.entry.stakeNumber.trim() === '') && (
                         <button
                           type="button"
@@ -603,7 +739,7 @@ export function StagesView({
                         <StakeNumberInput
                           id={`stage-stake-${entry.id}`}
                           value={entry.stakeNumber}
-                          disabled={readOnly}
+                          disabled={isStakesReadOnly}
                           onCommit={(nextVal) => onUpdateStakeNumber(entry.id, nextVal)}
                           placeholder="—"
                           ariaLabel={`Número da estaca de ${bird.name}`}
@@ -614,7 +750,7 @@ export function StagesView({
                           }`}
                         />
 
-                        {!readOnly && (
+                        {!isStakesReadOnly && (
                           <>
                             <button
                               type="button"

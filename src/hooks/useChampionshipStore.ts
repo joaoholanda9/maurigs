@@ -13,6 +13,7 @@ import type {
   Championship,
   ChampionshipState,
   ChampionshipStatus,
+  ClosedStageRecord,
   ModalityRules,
   MultiChampionshipState,
   Stage,
@@ -42,6 +43,23 @@ function sanitizeEntries(entries: StageEntry[]): StageEntry[] {
     ...e,
     stakeNumber: typeof e.stakeNumber === 'string' ? e.stakeNumber : '',
   }));
+}
+
+function sanitizeStages(
+  stages: Stage[],
+  legacyChampionshipClosedAt?: string
+): Stage[] {
+  return stages.map((s) => ({
+    ...s,
+    closedAt:
+      typeof s.closedAt === 'string' && s.closedAt
+        ? s.closedAt
+        : legacyChampionshipClosedAt,
+  }));
+}
+
+function isStageClosed(stage?: Stage): boolean {
+  return Boolean(stage?.closedAt);
 }
 
 function sanitizeModality(value: unknown): BirdModality {
@@ -134,7 +152,15 @@ function resolveLoadedEventLogo(value: unknown): string {
 
 function sanitizeChampionship(raw: Partial<Championship>): Championship {
   const modality = sanitizeModality(raw.modality);
-  const stages = Array.isArray(raw.stages) ? raw.stages : [];
+  const rawClosed = sanitizeStatus(raw.status) === 'Encerrado';
+  const legacyClosedAt = rawClosed
+    ? typeof raw.closedAt === 'string' && raw.closedAt
+      ? raw.closedAt
+      : new Date().toISOString()
+    : undefined;
+  const stages = Array.isArray(raw.stages)
+    ? sanitizeStages(raw.stages, legacyClosedAt)
+    : [];
   const birds = Array.isArray(raw.birds) ? raw.birds : [];
   const entries = Array.isArray(raw.entries) ? sanitizeEntries(raw.entries) : [];
   const parsedYear = Math.floor(Number(raw.seasonYear));
@@ -158,12 +184,12 @@ function sanitizeChampionship(raw: Partial<Championship>): Championship {
     seasonYear,
     plannedStages,
     rules: sanitizeRules(raw.rules, modality),
-    status: sanitizeStatus(raw.status),
+    status: 'Em andamento',
     createdAt:
       typeof raw.createdAt === 'string' && raw.createdAt
         ? raw.createdAt
         : new Date().toISOString(),
-    closedAt: typeof raw.closedAt === 'string' ? raw.closedAt : undefined,
+    closedAt: undefined,
     birds,
     stages,
     entries,
@@ -352,6 +378,26 @@ export function useChampionshipStore() {
         }),
     [multiState.championships]
   );
+
+  const closedStageRecords = useMemo<ClosedStageRecord[]>(() => {
+    const list: ClosedStageRecord[] = [];
+    for (const championship of multiState.championships) {
+      for (const stage of championship.stages) {
+        if (isStageClosed(stage)) {
+          list.push({ championship, stage });
+        }
+      }
+    }
+    return list.sort((a, b) => {
+      const timeA = a.stage.closedAt ? new Date(a.stage.closedAt).getTime() : 0;
+      const timeB = b.stage.closedAt ? new Date(b.stage.closedAt).getTime() : 0;
+      if (timeB !== timeA) return timeB - timeA;
+      if (b.championship.seasonYear !== a.championship.seasonYear) {
+        return b.championship.seasonYear - a.championship.seasonYear;
+      }
+      return b.stage.stageNumber - a.stage.stageNumber;
+    });
+  }, [multiState.championships]);
 
   // Backward-compatible ChampionshipState projection for the active championship
   const state: ChampionshipState = useMemo(
@@ -742,6 +788,70 @@ export function useChampionshipStore() {
     [activeChampionship, updateActiveChampionship]
   );
 
+  const closeStage = useCallback(
+    (stageId: string): { ok: boolean; error?: string } => {
+      if (activeChampionship.status === 'Encerrado') {
+        return {
+          ok: false,
+          error: 'Campeonato encerrado. Não é possível alterar etapas.',
+        };
+      }
+      const targetStage = activeChampionship.stages.find((s) => s.id === stageId);
+      if (!targetStage) {
+        return { ok: false, error: 'Etapa não encontrada.' };
+      }
+      if (isStageClosed(targetStage)) {
+        return { ok: false, error: 'Esta etapa já está encerrada.' };
+      }
+      const closedAt = new Date().toISOString();
+      updateActiveChampionship((champ) => ({
+        ...champ,
+        stages: champ.stages.map((s) =>
+          s.id === stageId ? { ...s, closedAt } : s
+        ),
+      }));
+      return { ok: true };
+    },
+    [activeChampionship, updateActiveChampionship]
+  );
+
+  const reopenStage = useCallback(
+    (stageId: string, championshipId?: string): { ok: boolean; error?: string } => {
+      const targetChampId = championshipId ?? activeChampionship.id;
+      const targetChamp = multiState.championships.find(
+        (c) => c.id === targetChampId
+      );
+      if (!targetChamp) {
+        return { ok: false, error: 'Campeonato não encontrado.' };
+      }
+      const targetStage = targetChamp.stages.find((s) => s.id === stageId);
+      if (!targetStage) {
+        return { ok: false, error: 'Etapa não encontrada.' };
+      }
+      if (!isStageClosed(targetStage)) {
+        return { ok: false, error: 'Esta etapa já está aberta.' };
+      }
+
+      setMultiState((prev) => ({
+        ...prev,
+        championships: prev.championships.map((c) =>
+          c.id === targetChampId
+            ? {
+                ...c,
+                status: 'Em andamento' as const,
+                closedAt: undefined,
+                stages: c.stages.map((s) =>
+                  s.id === stageId ? { ...s, closedAt: undefined } : s
+                ),
+              }
+            : c
+        ),
+      }));
+      return { ok: true };
+    },
+    [activeChampionship.id, multiState.championships]
+  );
+
   const updateStage = useCallback(
     (
       id: string,
@@ -751,6 +861,13 @@ export function useChampionshipStore() {
         return {
           ok: false,
           error: 'Campeonato encerrado. Edições nas etapas estão bloqueadas.',
+        };
+      }
+      const currentStage = activeChampionship.stages.find((s) => s.id === id);
+      if (isStageClosed(currentStage)) {
+        return {
+          ok: false,
+          error: 'Esta etapa está encerrada. Reabra a etapa no Histórico para editar.',
         };
       }
       const duplicateNum = activeChampionship.stages.find(
@@ -787,24 +904,30 @@ export function useChampionshipStore() {
   const deleteStage = useCallback(
     (id: string) => {
       if (activeChampionship.status === 'Encerrado') return;
+      const targetStage = activeChampionship.stages.find((s) => s.id === id);
+      if (isStageClosed(targetStage)) return;
       updateActiveChampionship((champ) => ({
         ...champ,
         stages: champ.stages.filter((s) => s.id !== id),
         entries: champ.entries.filter((e) => e.stageId !== id),
       }));
     },
-    [activeChampionship.status, updateActiveChampionship]
+    [activeChampionship.status, activeChampionship.stages, updateActiveChampionship]
   );
 
   const setStageTiebreakMode = useCallback(
     (stageId: string, mode: TiebreakMode) => {
       if (activeChampionship.status === 'Encerrado') return;
-      updateActiveChampionship((champ) => ({
-        ...champ,
-        stages: champ.stages.map((s) =>
-          s.id === stageId ? { ...s, tiebreakMode: mode } : s
-        ),
-      }));
+      updateActiveChampionship((champ) => {
+        const targetStage = champ.stages.find((s) => s.id === stageId);
+        if (isStageClosed(targetStage)) return champ;
+        return {
+          ...champ,
+          stages: champ.stages.map((s) =>
+            s.id === stageId ? { ...s, tiebreakMode: mode } : s
+          ),
+        };
+      });
     },
     [activeChampionship.status, updateActiveChampionship]
   );
@@ -814,6 +937,8 @@ export function useChampionshipStore() {
     (stageId: string, birdId: string, stakeNumber = '') => {
       if (activeChampionship.status === 'Encerrado') return;
       updateActiveChampionship((champ) => {
+        const targetStage = champ.stages.find((s) => s.id === stageId);
+        if (isStageClosed(targetStage)) return champ;
         const exists = champ.entries.some(
           (e) => e.stageId === stageId && e.birdId === birdId
         );
@@ -845,6 +970,8 @@ export function useChampionshipStore() {
     (stageId: string, birdIds: string[], stakesByBirdId?: Record<string, string>) => {
       if (activeChampionship.status === 'Encerrado') return;
       updateActiveChampionship((champ) => {
+        const targetStage = champ.stages.find((s) => s.id === stageId);
+        if (isStageClosed(targetStage)) return champ;
         const stageEntries = champ.entries.filter((e) => e.stageId === stageId);
         const existingSet = new Set(stageEntries.map((e) => e.birdId));
         let nextOrder = existingSet.size + 1;
@@ -883,12 +1010,16 @@ export function useChampionshipStore() {
   const removeBirdFromStage = useCallback(
     (stageId: string, birdId: string) => {
       if (activeChampionship.status === 'Encerrado') return;
-      updateActiveChampionship((champ) => ({
-        ...champ,
-        entries: champ.entries.filter(
-          (e) => !(e.stageId === stageId && e.birdId === birdId)
-        ),
-      }));
+      updateActiveChampionship((champ) => {
+        const targetStage = champ.stages.find((s) => s.id === stageId);
+        if (isStageClosed(targetStage)) return champ;
+        return {
+          ...champ,
+          entries: champ.entries.filter(
+            (e) => !(e.stageId === stageId && e.birdId === birdId)
+          ),
+        };
+      });
     },
     [activeChampionship.status, updateActiveChampionship]
   );
@@ -896,18 +1027,24 @@ export function useChampionshipStore() {
   const updateEntryStakeNumber = useCallback(
     (entryId: string, stakeNumber: string) => {
       if (activeChampionship.status === 'Encerrado') return;
-      updateActiveChampionship((champ) => ({
-        ...champ,
-        entries: champ.entries.map((e) =>
-          e.id === entryId
-            ? {
-                ...e,
-                stakeNumber: stakeNumber.trim().toUpperCase(),
-                updatedAt: new Date().toISOString(),
-              }
-            : e
-        ),
-      }));
+      updateActiveChampionship((champ) => {
+        const targetEntry = champ.entries.find((e) => e.id === entryId);
+        if (!targetEntry) return champ;
+        const targetStage = champ.stages.find((s) => s.id === targetEntry.stageId);
+        if (isStageClosed(targetStage)) return champ;
+        return {
+          ...champ,
+          entries: champ.entries.map((e) =>
+            e.id === entryId
+              ? {
+                  ...e,
+                  stakeNumber: stakeNumber.trim().toUpperCase(),
+                  updatedAt: new Date().toISOString(),
+                }
+              : e
+          ),
+        };
+      });
     },
     [activeChampionship.status, updateActiveChampionship]
   );
@@ -916,16 +1053,22 @@ export function useChampionshipStore() {
     (entryId: string, field: 'part1Songs' | 'part2Songs', value: number) => {
       if (activeChampionship.status === 'Encerrado') return;
       const sanitized = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
-      updateActiveChampionship((champ) => ({
-        ...champ,
-        entries: champ.entries.map((e) => {
-          if (e.id !== entryId) return e;
-          if (field === 'part2Songs' && e.part1Songs < champ.rules.minPart1ToScore) {
-            return e;
-          }
-          return { ...e, [field]: sanitized, updatedAt: new Date().toISOString() };
-        }),
-      }));
+      updateActiveChampionship((champ) => {
+        const targetEntry = champ.entries.find((e) => e.id === entryId);
+        if (!targetEntry) return champ;
+        const targetStage = champ.stages.find((s) => s.id === targetEntry.stageId);
+        if (isStageClosed(targetStage)) return champ;
+        return {
+          ...champ,
+          entries: champ.entries.map((e) => {
+            if (e.id !== entryId) return e;
+            if (field === 'part2Songs' && e.part1Songs < champ.rules.minPart1ToScore) {
+              return e;
+            }
+            return { ...e, [field]: sanitized, updatedAt: new Date().toISOString() };
+          }),
+        };
+      });
     },
     [activeChampionship.status, updateActiveChampionship]
   );
@@ -933,20 +1076,26 @@ export function useChampionshipStore() {
   const incrementEntrySong = useCallback(
     (entryId: string, field: 'part1Songs' | 'part2Songs', delta: number) => {
       if (activeChampionship.status === 'Encerrado') return;
-      updateActiveChampionship((champ) => ({
-        ...champ,
-        entries: champ.entries.map((e) => {
-          if (e.id !== entryId) return e;
-          if (field === 'part2Songs' && e.part1Songs < champ.rules.minPart1ToScore) {
-            return e;
-          }
-          return {
-            ...e,
-            [field]: Math.max(0, e[field] + delta),
-            updatedAt: new Date().toISOString(),
-          };
-        }),
-      }));
+      updateActiveChampionship((champ) => {
+        const targetEntry = champ.entries.find((e) => e.id === entryId);
+        if (!targetEntry) return champ;
+        const targetStage = champ.stages.find((s) => s.id === targetEntry.stageId);
+        if (isStageClosed(targetStage)) return champ;
+        return {
+          ...champ,
+          entries: champ.entries.map((e) => {
+            if (e.id !== entryId) return e;
+            if (field === 'part2Songs' && e.part1Songs < champ.rules.minPart1ToScore) {
+              return e;
+            }
+            return {
+              ...e,
+              [field]: Math.max(0, e[field] + delta),
+              updatedAt: new Date().toISOString(),
+            };
+          }),
+        };
+      });
     },
     [activeChampionship.status, updateActiveChampionship]
   );
@@ -955,14 +1104,20 @@ export function useChampionshipStore() {
     (entryId: string, order: number) => {
       if (activeChampionship.status === 'Encerrado') return;
       const sanitized = Math.max(1, Math.floor(Number.isFinite(order) ? order : 1));
-      updateActiveChampionship((champ) => ({
-        ...champ,
-        entries: champ.entries.map((e) =>
-          e.id === entryId
-            ? { ...e, manualTiebreakOrder: sanitized, updatedAt: new Date().toISOString() }
-            : e
-        ),
-      }));
+      updateActiveChampionship((champ) => {
+        const targetEntry = champ.entries.find((e) => e.id === entryId);
+        if (!targetEntry) return champ;
+        const targetStage = champ.stages.find((s) => s.id === targetEntry.stageId);
+        if (isStageClosed(targetStage)) return champ;
+        return {
+          ...champ,
+          entries: champ.entries.map((e) =>
+            e.id === entryId
+              ? { ...e, manualTiebreakOrder: sanitized, updatedAt: new Date().toISOString() }
+              : e
+          ),
+        };
+      });
     },
     [activeChampionship.status, updateActiveChampionship]
   );
@@ -974,6 +1129,9 @@ export function useChampionshipStore() {
         const entryA = champ.entries.find((e) => e.id === entryIdA);
         const entryB = champ.entries.find((e) => e.id === entryIdB);
         if (!entryA || !entryB) return champ;
+        const stageA = champ.stages.find((s) => s.id === entryA.stageId);
+        const stageB = champ.stages.find((s) => s.id === entryB.stageId);
+        if (isStageClosed(stageA) || isStageClosed(stageB)) return champ;
         let orderA = entryA.manualTiebreakOrder;
         let orderB = entryB.manualTiebreakOrder;
         if (orderA === orderB) {
@@ -1004,18 +1162,27 @@ export function useChampionshipStore() {
       const orderMap = new Map<string, number>();
       shuffled.forEach((id, index) => orderMap.set(id, index + 1));
 
-      updateActiveChampionship((champ) => ({
-        ...champ,
-        entries: champ.entries.map((e) =>
-          orderMap.has(e.id)
-            ? {
-                ...e,
-                manualTiebreakOrder: orderMap.get(e.id)!,
-                updatedAt: new Date().toISOString(),
-              }
-            : e
-        ),
-      }));
+      updateActiveChampionship((champ) => {
+        const closedStageIds = new Set(
+          champ.stages.filter((s) => isStageClosed(s)).map((s) => s.id)
+        );
+        const hasClosed = champ.entries.some(
+          (e) => orderMap.has(e.id) && closedStageIds.has(e.stageId)
+        );
+        if (hasClosed) return champ;
+        return {
+          ...champ,
+          entries: champ.entries.map((e) =>
+            orderMap.has(e.id)
+              ? {
+                  ...e,
+                  manualTiebreakOrder: orderMap.get(e.id)!,
+                  updatedAt: new Date().toISOString(),
+                }
+              : e
+          ),
+        };
+      });
     },
     [activeChampionship.status, updateActiveChampionship]
   );
@@ -1117,6 +1284,7 @@ export function useChampionshipStore() {
     activeChampionship,
     activeChampionships,
     closedChampionships,
+    closedStageRecords,
     state,
     selectChampionship,
     createChampionship,
@@ -1129,6 +1297,8 @@ export function useChampionshipStore() {
     updateBird,
     deleteBird,
     addStage,
+    closeStage,
+    reopenStage,
     updateStage,
     deleteStage,
     setStageTiebreakMode,

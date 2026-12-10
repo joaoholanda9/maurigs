@@ -41,7 +41,6 @@ interface OverviewPanelProps {
   onGoToBirds: () => void;
   onGoToRanking: () => void;
   onGoToHistory: () => void;
-  onCloseChampionship: (championshipId: string) => { ok: boolean; error?: string };
   onDeleteChampionship: (championshipId: string) => { ok: boolean; error?: string };
   onUpdateSettings: (input: {
     championshipName: string;
@@ -93,7 +92,6 @@ export function OverviewPanel({
   onGoToBirds,
   onGoToRanking,
   onGoToHistory,
-  onCloseChampionship,
   onDeleteChampionship,
   onUpdateSettings,
   onUpdateStageReminder,
@@ -106,7 +104,6 @@ export function OverviewPanel({
   const isTimeModality = isTimeScoredModality(championship.modality);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [confirmDeleteChampOpen, setConfirmDeleteChampOpen] = useState(false);
   const [deleteChampError, setDeleteChampError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -142,7 +139,6 @@ export function OverviewPanel({
     setModalityDraft(championship.modality);
     setPlannedStagesDraft(String(championship.plannedStages));
     setRulesDraft(championship.rules);
-    setConfirmCloseOpen(false);
     setConfirmDeleteChampOpen(false);
     setDeleteChampError(null);
     setConfirmClear(false);
@@ -230,12 +226,14 @@ export function OverviewPanel({
   // Pick the latest stage with 0 scores (upcoming/live) or the latest stage overall
   const spotlightStage = useMemo(() => {
     if (orderedStages.length === 0) return null;
-    const stageWithNoScores = orderedStages.find((stage) => {
+    const openStages = orderedStages.filter((stage) => !stage.closedAt);
+    const pool = openStages.length > 0 ? openStages : orderedStages;
+    const stageWithNoScores = pool.find((stage) => {
       const stageEntries = state.entries.filter((e) => e.stageId === stage.id);
       if (stageEntries.length === 0) return true;
       return stageEntries.every((e) => e.part1Songs === 0 && e.part2Songs === 0);
     });
-    return stageWithNoScores ?? orderedStages[orderedStages.length - 1];
+    return stageWithNoScores ?? pool[pool.length - 1];
   }, [orderedStages, state.entries]);
 
   const generalRanking = useMemo(
@@ -1177,7 +1175,7 @@ export function OverviewPanel({
         </section>
       </div>
 
-      {/* Championship Settings & Close Championship */}
+      {/* Championship Settings */}
       <section
         aria-label="Configurações do campeonato"
         className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5"
@@ -1190,32 +1188,16 @@ export function OverviewPanel({
                 Configurações e Regras do Campeonato
               </h2>
               <p className="text-xs text-slate-500">
-                Modalidade, etapas previstas, tempos de marcação e encerramento oficial da temporada.
+                Modalidade, etapas previstas e tempos de marcação da temporada.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-            {!isClosed && !confirmCloseOpen && (
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmDeleteChampOpen(false);
-                  setDeleteChampError(null);
-                  setConfirmCloseOpen(true);
-                }}
-                className="min-h-[38px] px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5 text-amber-700" />
-                <span>Encerrar Campeonato</span>
-              </button>
-            )}
-
             {!confirmDeleteChampOpen && (
               <button
                 type="button"
                 onClick={() => {
-                  setConfirmCloseOpen(false);
                   setDeleteChampError(null);
                   setConfirmDeleteChampOpen(true);
                 }}
@@ -1227,47 +1209,6 @@ export function OverviewPanel({
             )}
           </div>
         </div>
-
-        {confirmCloseOpen && !isClosed && (
-          <div
-            role="alertdialog"
-            aria-label="Confirmar encerramento do campeonato"
-            className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 space-y-2.5"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <div className="text-xs text-amber-950 space-y-1">
-                <p className="font-bold">
-                  Encerrar &ldquo;{championship.name}&rdquo;?
-                </p>
-                <p>
-                  O status será alterado para <strong>Encerrado</strong>, bloqueando edições nas etapas, estacas, aves e notas. O resultado completo ficará disponível em modo somente leitura na aba{' '}
-                  <strong>Histórico / Encerrados</strong>.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmCloseOpen(false)}
-                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseChampionship(championship.id);
-                  setConfirmCloseOpen(false);
-                }}
-                className="min-h-[38px] px-4 py-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-xl cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Confirmar Encerramento</span>
-              </button>
-            </div>
-          </div>
-        )}
 
         {confirmDeleteChampOpen && (
           <div

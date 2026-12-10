@@ -20,7 +20,7 @@ export default function App() {
   const store = useChampionshipStore();
   const [activeTab, setActiveTab] = useState<AppTab>('painel');
   const [newChampionshipModalOpen, setNewChampionshipModalOpen] = useState(false);
-  const [historyFocusId, setHistoryFocusId] = useState<string | null>(null);
+  const [historyFocusKey, setHistoryFocusKey] = useState<string | null>(null);
   const [selectedStageId, setSelectedStageId] = useState<string | null>(() => {
     const ordered = [...store.state.stages].sort(
       (a, b) => a.stageNumber - b.stageNumber
@@ -62,6 +62,7 @@ export default function App() {
   };
 
   const handleSelectTab = (tab: AppTab) => {
+    setHistoryFocusKey(null);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -69,25 +70,22 @@ export default function App() {
   const handleSelectChampionship = (championshipId: string) => {
     store.selectChampionship(championshipId);
     if (activeTab === 'historico') {
+      setHistoryFocusKey(null);
       setActiveTab('painel');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCloseChampionship = (championshipId: string) => {
-    const res = store.closeChampionship(championshipId);
-    if (res.ok) {
-      setHistoryFocusId(championshipId);
-      setActiveTab('historico');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-    return res;
+  const handleOpenHistoryStage = (stageId: string) => {
+    setHistoryFocusKey(`${activeChamp.id}::${stageId}`);
+    setActiveTab('historico');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDeleteChampionship = (championshipId: string) => {
     const res = store.deleteChampionship(championshipId);
-    if (res.ok && historyFocusId === championshipId) {
-      setHistoryFocusId(null);
+    if (res.ok && historyFocusKey?.startsWith(`${championshipId}::`)) {
+      setHistoryFocusKey(null);
     }
     return res;
   };
@@ -100,7 +98,7 @@ export default function App() {
         onQuickStartTournament={handleQuickStartTournament}
         activeChampionship={activeChamp}
         activeChampionships={store.activeChampionships}
-        closedCount={store.closedChampionships.length}
+        closedCount={store.closedStageRecords.length}
         onSelectChampionship={handleSelectChampionship}
         onOpenNewChampionship={() => setNewChampionshipModalOpen(true)}
       />
@@ -115,11 +113,7 @@ export default function App() {
             onGoToStages={() => handleSelectTab('etapas')}
             onGoToBirds={() => handleSelectTab('aves')}
             onGoToRanking={() => handleSelectTab('ranking')}
-            onGoToHistory={() => {
-              if (isReadOnly) setHistoryFocusId(activeChamp.id);
-              handleSelectTab('historico');
-            }}
-            onCloseChampionship={handleCloseChampionship}
+            onGoToHistory={() => handleSelectTab('historico')}
             onDeleteChampionship={handleDeleteChampionship}
             onUpdateSettings={store.updateChampionshipSettings}
             onUpdateStageReminder={store.updateStageReminder}
@@ -157,6 +151,9 @@ export default function App() {
             onSwapTiebreakOrder={store.swapManualTiebreakOrder}
             onUpdateManualTiebreakOrder={store.updateManualTiebreakOrder}
             onDrawTieGroupRandomly={store.drawTieGroupRandomly}
+            onCloseStage={store.closeStage}
+            onReopenStage={store.reopenStage}
+            onOpenHistoryStage={handleOpenHistoryStage}
           />
         )}
 
@@ -205,6 +202,9 @@ export default function App() {
             onEnrollBird={store.enrollBirdInStage}
             onRemoveBirdFromStage={store.removeBirdFromStage}
             onUpdateStakeNumber={store.updateEntryStakeNumber}
+            onCloseStage={store.closeStage}
+            onReopenStage={store.reopenStage}
+            onOpenHistoryStage={handleOpenHistoryStage}
           />
         )}
 
@@ -247,10 +247,12 @@ export default function App() {
 
         {activeTab === 'historico' && (
           <HistoryView
-            closedChampionships={store.closedChampionships}
-            preselectedChampionshipId={historyFocusId}
-            canDeleteChampionship={store.championships.length > 1}
-            onDeleteChampionship={handleDeleteChampionship}
+            closedStages={store.closedStageRecords}
+            preselectedStageKey={historyFocusKey}
+            onReopenStage={(stageId, championshipId) =>
+              store.reopenStage(stageId, championshipId)
+            }
+            onClearPreselection={() => setHistoryFocusKey(null)}
           />
         )}
       </main>

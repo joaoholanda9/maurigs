@@ -80,7 +80,6 @@ export function getModalityTopLimit(_modality?: BirdModality): number {
 }
 
 export function getRankingReportTopLimit(modality?: BirdModality): number {
-  if (modality === 'Bicudo') return 5;
   return getModalityTopLimit(modality);
 }
 

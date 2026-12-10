@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
+  Archive,
   ArrowDown,
   ArrowUp,
   Download,
   Lock,
+  LockOpen,
   Maximize2,
   Plus,
   Search,
@@ -84,6 +86,9 @@ interface TournamentViewProps {
   onSwapTiebreakOrder: (entryIdA: string, entryIdB: string) => void;
   onUpdateManualTiebreakOrder: (entryId: string, order: number) => void;
   onDrawTieGroupRandomly: (entryIds: string[]) => void;
+  onCloseStage?: (stageId: string) => { ok: boolean; error?: string };
+  onReopenStage?: (stageId: string) => { ok: boolean; error?: string };
+  onOpenHistoryStage?: (stageId: string) => void;
 }
 
 type StageSubTab = 'contagem' | 'classificacao';
@@ -197,6 +202,9 @@ export function TournamentView({
   onSwapTiebreakOrder,
   onUpdateManualTiebreakOrder,
   onDrawTieGroupRandomly,
+  onCloseStage,
+  onReopenStage,
+  onOpenHistoryStage,
 }: TournamentViewProps) {
   const isTimeModality = isTimeScoredModality(modality);
   const timer = useStageTimer(part1Minutes, part2Minutes);
@@ -222,6 +230,8 @@ export function TournamentView({
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
   const [judgeModalOpen, setJudgeModalOpen] = useState(false);
   const [focusedEntryId, setFocusedEntryId] = useState<string | null>(null);
+  const [confirmCloseStageOpen, setConfirmCloseStageOpen] = useState(false);
+  const [confirmReopenStageOpen, setConfirmReopenStageOpen] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -241,6 +251,9 @@ export function TournamentView({
     return orderedStages.find((s) => s.id === selectedStageId) ?? orderedStages[0];
   }, [orderedStages, selectedStageId]);
 
+  const isStageClosed = Boolean(currentStage?.closedAt);
+  const isStageReadOnly = readOnly || isStageClosed;
+
   useEffect(() => {
     if (blurTimerRef.current !== null) {
       window.clearTimeout(blurTimerRef.current);
@@ -248,7 +261,19 @@ export function TournamentView({
     }
     setEditingRowId(null);
     setFrozenRankOrder(null);
+    setConfirmCloseStageOpen(false);
+    setConfirmReopenStageOpen(false);
   }, [currentStage?.id, contagemOrder]);
+
+  useEffect(() => {
+    if (isStageReadOnly) {
+      setEnrollDrawerOpen(false);
+      setJudgeModalOpen(false);
+      setConfirmCloseStageOpen(false);
+    } else {
+      setConfirmReopenStageOpen(false);
+    }
+  }, [isStageReadOnly]);
 
   useEffect(() => {
     if (!enrollDrawerOpen) {
@@ -581,7 +606,7 @@ export function TournamentView({
   }, [qualifiedStageRanking]);
 
   const openJudgeMode = (entryId?: string) => {
-    if (readOnly) return;
+    if (isStageReadOnly) return;
     const target = entryId ?? contagemParticipants[0]?.entry.id ?? null;
     setFocusedEntryId(target);
     setJudgeModalOpen(true);
@@ -644,20 +669,96 @@ export function TournamentView({
 
   return (
     <div className="space-y-2 sm:space-y-2.5">
-      {readOnly && (
+      {readOnly ? (
         <div className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800">
           <Lock className="w-3.5 h-3.5 text-slate-700 shrink-0" />
           <span>
             <strong>Campeonato encerrado:</strong> as notas, estacas e regras de desempate estão em modo somente leitura.
           </span>
         </div>
+      ) : isStageClosed ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950">
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              <strong>Etapa encerrada (somente leitura):</strong> esta etapa foi arquivada no Histórico. O campeonato continua ativo para novas etapas.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {onOpenHistoryStage && (
+              <button
+                type="button"
+                onClick={() => onOpenHistoryStage(currentStage.id)}
+                className="min-h-[30px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100 rounded-lg cursor-pointer"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>Ver no Histórico</span>
+              </button>
+            )}
+            {onReopenStage && !confirmReopenStageOpen && (
+              <button
+                type="button"
+                onClick={() => setConfirmReopenStageOpen(true)}
+                className="min-h-[30px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold text-emerald-900 bg-emerald-100/80 hover:bg-emerald-200/80 border border-emerald-300 rounded-lg cursor-pointer"
+              >
+                <LockOpen className="w-3.5 h-3.5" />
+                <span>Reabrir Etapa</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {confirmReopenStageOpen && isStageClosed && !readOnly && onReopenStage && (
+        <div
+          role="alertdialog"
+          aria-label="Confirmar reabertura da etapa"
+          className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <p className="text-xs font-medium text-emerald-950">
+            Reabrir a <strong>Etapa {String(currentStage.stageNumber).padStart(2, '0')}</strong> para voltar a editar notas, estacas e desempate?
+          </p>
+          <div className="flex items-center justify-end gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirmReopenStageOpen(false)}
+              className="min-h-[32px] px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onReopenStage(currentStage.id);
+                setConfirmReopenStageOpen(false);
+              }}
+              className="min-h-[32px] px-3 inline-flex items-center gap-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+            >
+              <LockOpen className="w-3.5 h-3.5" />
+              <span>Confirmar Reabertura</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Compact Stage Selector + Sub-tabs */}
       <div className="bg-white border border-slate-200 rounded-xl p-2.5 space-y-1.5">
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
-          {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
+            {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
+          </p>
+          {!isStageReadOnly && onCloseStage && !confirmCloseStageOpen && (
+            <button
+              type="button"
+              onClick={() => setConfirmCloseStageOpen(true)}
+              className="min-h-[28px] px-2.5 py-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3 h-3 text-amber-700" />
+              <span>Encerrar Etapa</span>
+            </button>
+          )}
+        </div>
+
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-1.5">
           <div className="flex-1 min-w-0">
             <select
@@ -670,7 +771,7 @@ export function TournamentView({
               {orderedStages.map((s) => (
                 <option key={s.id} value={s.id}>
                   Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name} (
-                  {formatDatePtBr(s.date)})
+                  {formatDatePtBr(s.date)}){s.closedAt ? ' [Encerrada]' : ''}
                 </option>
               ))}
             </select>
@@ -713,12 +814,45 @@ export function TournamentView({
             {stageRanking.length} aves
           </span>
         </p>
+
+        {confirmCloseStageOpen && !isStageReadOnly && onCloseStage && (
+          <div
+            role="alertdialog"
+            aria-label="Confirmar encerramento da etapa"
+            className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+          >
+            <p className="text-xs text-amber-950">
+              Encerrar a <strong>Etapa {String(currentStage.stageNumber).padStart(2, '0')} — {currentStage.name}</strong>? Apenas esta etapa ficará em modo somente leitura no{' '}
+              <strong>Histórico / Encerrados</strong>; o campeonato segue ativo para novas etapas.
+            </p>
+            <div className="flex items-center justify-end gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmCloseStageOpen(false)}
+                className="min-h-[32px] px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseStage(currentStage.id);
+                  setConfirmCloseStageOpen(false);
+                }}
+                className="min-h-[32px] px-3 inline-flex items-center gap-1 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Confirmar Encerramento</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {subTab === 'contagem' ? (
         <div className="space-y-2">
           {/* Official Countdown Stopwatch */}
-          {!readOnly && <StageStopwatch timer={timer} />}
+          {!isStageReadOnly && <StageStopwatch timer={timer} />}
 
           {/* Compact Participants Toolbar */}
           <div className="flex flex-col md:flex-row md:items-center gap-1.5 sm:gap-2">
@@ -795,7 +929,7 @@ export function TournamentView({
               )}
 
               <div className="flex items-center gap-1.5 ml-auto sm:ml-0 shrink-0">
-                {!readOnly && stageRanking.length > 0 && (
+                {!isStageReadOnly && stageRanking.length > 0 && (
                   <button
                     type="button"
                     onClick={() => openJudgeMode()}
@@ -811,7 +945,7 @@ export function TournamentView({
                   </button>
                 )}
 
-                {!readOnly && (
+                {!isStageReadOnly && (
                   <>
                     <button
                       type="button"
@@ -851,13 +985,13 @@ export function TournamentView({
                 Nenhuma ave inscrita nesta etapa
               </h2>
               <p className="mt-1 text-xs text-slate-600 max-w-md mx-auto">
-                {readOnly
+                {isStageReadOnly
                   ? 'Nenhuma ave foi inscrita nesta etapa antes do encerramento.'
                   : isTimeModality
                     ? `Inscreva as aves por ordem de entrada. A pontuação (${scoringPositions} a 1 pt) só passa a valer após registrar pelo menos ${formatTenthsAsTime(minPart1ToScore)} nos ${part1Minutes} minutos.`
                     : `Inscreva as aves por ordem de entrada. A pontuação (${scoringPositions} a 1 pt) só passa a valer após registrar pelo menos ${minPart1ToScore} canto(s) nos ${part1Minutes} minutos.`}
               </p>
-              {!readOnly && (
+              {!isStageReadOnly && (
                 <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
@@ -889,7 +1023,7 @@ export function TournamentView({
                 const isDupStake =
                   normalizedStake !== '' && duplicateStakeSet.has(normalizedStake);
                 const isQualified = entry.part1Songs >= minPart1ToScore;
-                const part2Locked = readOnly || !isQualified;
+                const part2Locked = isStageReadOnly || !isQualified;
                 const part2LockHint = !isQualified
                   ? isTimeModality
                     ? `Registre primeiro pelo menos ${formatTenthsAsTime(minPart1ToScore)} nos ${part1Minutes}m para validar a pontuação e liberar os ${part2Minutes}m.`
@@ -985,7 +1119,7 @@ export function TournamentView({
                           </span>
                           <StakeNumberInput
                             value={entry.stakeNumber}
-                            disabled={readOnly}
+                            disabled={isStageReadOnly}
                             onCommit={(nextVal) => onUpdateStakeNumber(entry.id, nextVal)}
                             placeholder="—"
                             ariaLabel={`Estaca de ${bird.name}`}
@@ -996,7 +1130,7 @@ export function TournamentView({
                             }`}
                           />
                         </div>
-                        {!readOnly && (
+                        {!isStageReadOnly && (
                           <button
                             type="button"
                             onClick={() => onRemoveBirdFromStage(currentStage.id, bird.id)}
@@ -1027,7 +1161,7 @@ export function TournamentView({
                         <StakeNumberInput
                           id={`torneio-stake-${entry.id}`}
                           value={entry.stakeNumber}
-                          disabled={readOnly}
+                          disabled={isStageReadOnly}
                           onCommit={(nextVal) => onUpdateStakeNumber(entry.id, nextVal)}
                           placeholder="—"
                           ariaLabel={`Número da estaca de ${bird.name}`}
@@ -1062,7 +1196,7 @@ export function TournamentView({
                             <TimeScoreInput
                               id={`p1-${entry.id}`}
                               value={entry.part1Songs}
-                              disabled={readOnly}
+                              disabled={isStageReadOnly}
                               ariaLabel={`Tempo ${part1Minutes} minutos de ${bird.name}`}
                               onChangeValue={(nextVal) =>
                                 onUpdateSongs(entry.id, 'part1Songs', nextVal)
@@ -1080,7 +1214,7 @@ export function TournamentView({
                             <SongCountInput
                               id={`p1-${entry.id}`}
                               value={entry.part1Songs}
-                              disabled={readOnly}
+                              disabled={isStageReadOnly}
                               ariaLabel={`Cantos ${part1Minutes} minutos de ${bird.name}`}
                               onChangeValue={(nextVal) =>
                                 onUpdateSongs(entry.id, 'part1Songs', nextVal)
@@ -1143,7 +1277,7 @@ export function TournamentView({
                         </div>
                       </div>
 
-                      {!readOnly && (
+                      {!isStageReadOnly && (
                         <button
                           type="button"
                           onClick={() => onRemoveBirdFromStage(currentStage.id, bird.id)}
@@ -1177,7 +1311,7 @@ export function TournamentView({
                 </p>
               </div>
 
-              {!readOnly && (
+              {!isStageReadOnly && (
                 <div className="grid grid-cols-2 sm:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 w-full sm:w-auto self-start">
                   <button
                     type="button"
@@ -1216,7 +1350,7 @@ export function TournamentView({
                     </p>
                     <p className="text-amber-900/90">
                       {currentStage.tiebreakMode === 'manual'
-                        ? readOnly
+                        ? isStageReadOnly
                           ? 'Ordem de desempate definida manualmente.'
                           : 'Ajuste a ordem manual abaixo ou sorteie o vencedor.'
                         : 'As aves empatadas recebem a mesma colocação e pontuação.'}
@@ -1224,7 +1358,7 @@ export function TournamentView({
                   </div>
                 </div>
 
-                {currentStage.tiebreakMode === 'manual' && !readOnly && (
+                {currentStage.tiebreakMode === 'manual' && !isStageReadOnly && (
                   <div className="space-y-2">
                     {tieGroups.map((group) => (
                       <div
@@ -1504,7 +1638,7 @@ export function TournamentView({
       )}
 
       {/* Enroll Birds Modal / Sheet */}
-      {!readOnly && enrollDrawerOpen && (
+      {!isStageReadOnly && enrollDrawerOpen && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1919,7 +2053,7 @@ export function TournamentView({
       )}
 
       {/* Judge Real-time Modal */}
-      {!readOnly && (
+      {!isStageReadOnly && (
         <JudgeFocusModal
           isOpen={judgeModalOpen}
           onClose={() => setJudgeModalOpen(false)}

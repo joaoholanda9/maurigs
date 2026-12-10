@@ -98,6 +98,9 @@ export function MobileRegisterView({
     return orderedStages.find((s) => s.id === selectedStageId) ?? orderedStages[0];
   }, [orderedStages, selectedStageId]);
 
+  const isStageClosed = Boolean(currentStage?.closedAt);
+  const isStageReadOnly = readOnly || isStageClosed;
+
   const birdMap = useMemo(() => {
     const map = new Map<string, Bird>();
     for (const b of birds) map.set(b.id, b);
@@ -206,11 +209,14 @@ export function MobileRegisterView({
     setConfirmDeleteId(null);
     setSavedNotice(null);
     setActiveEntryId(null);
-  }, [currentStage?.id]);
+    if (isStageReadOnly) {
+      setEnrollOpen(false);
+    }
+  }, [currentStage?.id, isStageReadOnly]);
 
   // Keep active entry synced with filtered list unless user intentionally collapsed it or readOnly
   useEffect(() => {
-    if (readOnly) {
+    if (isStageReadOnly) {
       setActiveEntryId(null);
       return;
     }
@@ -229,7 +235,7 @@ export function MobileRegisterView({
       setDraftPart2(first.entry.part2Songs);
       setConfirmDeleteId(null);
     }
-  }, [filteredItems, activeEntryId, hasUserCollapsed, readOnly]);
+  }, [filteredItems, activeEntryId, hasUserCollapsed, isStageReadOnly]);
 
   // Clear saved toast cleanly
   useEffect(() => {
@@ -239,7 +245,7 @@ export function MobileRegisterView({
   }, [savedNotice]);
 
   const openEntryForEdit = (entry: StageEntry, focusPart1 = false) => {
-    if (readOnly) return;
+    if (isStageReadOnly) return;
     setHasUserCollapsed(false);
     setActiveEntryId(entry.id);
     setDraftPart1(entry.part1Songs);
@@ -341,11 +347,29 @@ export function MobileRegisterView({
 
   return (
     <div className="space-y-2">
-      {readOnly && (
-        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800">
-          <Lock className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+      {isStageReadOnly && (
+        <div
+          className={`flex items-center gap-2 px-2.5 py-1.5 border rounded-xl text-xs ${
+            isStageClosed
+              ? 'bg-amber-50 border-amber-300 text-amber-950'
+              : 'bg-slate-100 border-slate-300 text-slate-800'
+          }`}
+        >
+          <Lock
+            className={`w-3.5 h-3.5 shrink-0 ${
+              isStageClosed ? 'text-amber-700' : 'text-slate-700'
+            }`}
+          />
           <span>
-            <strong>Campeonato encerrado:</strong> o registro por estaca está em modo somente leitura.
+            {isStageClosed ? (
+              <>
+                <strong>Etapa encerrada:</strong> o registro por estaca desta etapa está em modo somente leitura.
+              </>
+            ) : (
+              <>
+                <strong>Campeonato encerrado:</strong> o registro por estaca está em modo somente leitura.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -360,13 +384,13 @@ export function MobileRegisterView({
             Registro Mobile
           </h1>
           <p className="text-[11px] text-slate-500 truncate">
-            {readOnly
+            {isStageReadOnly
               ? 'Visualização por ordem de estaca.'
               : 'Modo listado por ordem de estaca com salvamento rápido.'}
           </p>
         </div>
 
-        {!readOnly && (
+        {!isStageReadOnly && (
           <button
             type="button"
             onClick={() => setEnrollOpen(true)}
@@ -402,6 +426,7 @@ export function MobileRegisterView({
                 <option key={s.id} value={s.id}>
                   Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name} (
                   {formatDatePtBr(s.date)}) · {count} {count === 1 ? 'ave' : 'aves'}
+                  {s.closedAt ? ' [Encerrada]' : ''}
                 </option>
               );
             })}
@@ -494,13 +519,13 @@ export function MobileRegisterView({
             Nenhuma ave inscrita nesta etapa
           </p>
           <p className="mt-1 text-xs text-slate-600">
-            {readOnly
+            {isStageReadOnly
               ? 'Nenhuma ave foi inscrita nesta etapa antes do encerramento.'
               : isTimeModality
                 ? 'Inscreva as aves participantes para registrar estacas e tempos (0:00.0).'
                 : 'Inscreva as aves participantes para registrar estacas e cantos.'}
           </p>
-          {!readOnly && (
+          {!isStageReadOnly && (
             <button
               type="button"
               onClick={() => setEnrollOpen(true)}
@@ -536,7 +561,7 @@ export function MobileRegisterView({
             const savedTotal = isQualified ? entry.part1Songs + entry.part2Songs : 0;
             const draftTotal = isDraftPart1Valid ? draftPart1 + draftPart2 : draftPart1;
 
-            if (!isActive || readOnly) {
+            if (!isActive || isStageReadOnly) {
               return (
                 <div
                   key={entry.id}
@@ -547,10 +572,10 @@ export function MobileRegisterView({
                 >
                   <button
                     type="button"
-                    disabled={readOnly}
+                    disabled={isStageReadOnly}
                     onClick={() => openEntryForEdit(entry, true)}
                     className={`w-full min-h-[52px] bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors ${
-                      readOnly
+                      isStageReadOnly
                         ? 'cursor-default'
                         : 'hover:border-emerald-300 cursor-pointer'
                     }`}
@@ -600,7 +625,7 @@ export function MobileRegisterView({
                           )}
                         </div>
                       </div>
-                      {!readOnly && <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                      {!isStageReadOnly && <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
                     </div>
                   </button>
                 </div>
@@ -898,7 +923,7 @@ export function MobileRegisterView({
       )}
 
       {/* Quick Enroll Modal */}
-      {!readOnly && enrollOpen && (
+      {!isStageReadOnly && enrollOpen && (
         <div
           role="dialog"
           aria-modal="true"

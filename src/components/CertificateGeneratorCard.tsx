@@ -42,6 +42,7 @@ interface CertificateGeneratorCardProps {
   readOnly?: boolean;
   scoringPositions?: number;
   minPart1ToScore?: number;
+  lockedStageId?: string;
 }
 
 interface QualifyingRecord {
@@ -102,6 +103,7 @@ export function CertificateGeneratorCard({
   readOnly = false,
   scoringPositions = 30,
   minPart1ToScore = 1,
+  lockedStageId,
 }: CertificateGeneratorCardProps) {
   const isTimeModality = isTimeScoredModality(modality);
   const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(modality);
@@ -111,7 +113,7 @@ export function CertificateGeneratorCard({
     : scoringPositions;
 
   const [maxPosition, setMaxPosition] = useState<number>(certificatePositionsLimit);
-  const [stageFilterId, setStageFilterId] = useState<string>('all');
+  const [stageFilterId, setStageFilterId] = useState<string>(() => lockedStageId ?? 'all');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [exportingType, setExportingType] = useState<'png' | 'pdf' | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -125,6 +127,12 @@ export function CertificateGeneratorCard({
   useEffect(() => {
     setMaxPosition(certificatePositionsLimit);
   }, [certificatePositionsLimit]);
+
+  useEffect(() => {
+    if (lockedStageId) {
+      setStageFilterId(lockedStageId);
+    }
+  }, [lockedStageId]);
 
   const cornerOrnamentUrl = useMemo(() => buildBotanicalCornerDataUrl(), []);
   const watermarkUrl = useMemo(() => buildCertificateWatermarkDataUrl(), []);
@@ -186,11 +194,13 @@ export function CertificateGeneratorCard({
     return Math.max(1, Math.min(certificatePositionsLimit, val));
   }, [maxPosition, certificatePositionsLimit]);
 
+  const effectiveStageFilterId = lockedStageId ?? stageFilterId;
+
   const qualifyingRecords: QualifyingRecord[] = useMemo(() => {
     const targetStages =
-      stageFilterId === 'all'
+      effectiveStageFilterId === 'all'
         ? orderedStages
-        : orderedStages.filter((s) => s.id === stageFilterId);
+        : orderedStages.filter((s) => s.id === effectiveStageFilterId);
 
     const list: QualifyingRecord[] = [];
     for (const stage of targetStages) {
@@ -223,7 +233,7 @@ export function CertificateGeneratorCard({
     });
   }, [
     orderedStages,
-    stageFilterId,
+    effectiveStageFilterId,
     entries,
     birds,
     clampedMaxPosition,
@@ -401,7 +411,9 @@ export function CertificateGeneratorCard({
               Certificados dos {certificatePositionsLimit} Primeiros Colocados
             </h2>
             <p className="text-[11px] text-slate-500">
-              Disponível para os {certificatePositionsLimit} primeiros colocados de cada etapa. Selecione a etapa e a ave para baixar em PNG ou PDF.
+              {lockedStageId
+                ? `Disponível para os ${certificatePositionsLimit} primeiros colocados desta etapa. Selecione a ave para baixar em PNG ou PDF.`
+                : `Disponível para os ${certificatePositionsLimit} primeiros colocados de cada etapa. Selecione a etapa e a ave para baixar em PNG ou PDF.`}
             </p>
           </div>
         </div>
@@ -440,19 +452,33 @@ export function CertificateGeneratorCard({
           >
             Etapa
           </label>
-          <select
-            id="cert-stage-filter"
-            value={stageFilterId}
-            onChange={(e) => setStageFilterId(e.target.value)}
-            className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
-          >
-            <option value="all">Qualquer etapa</option>
-            {orderedStages.map((s) => (
-              <option key={s.id} value={s.id}>
-                Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name}
-              </option>
-            ))}
-          </select>
+          {lockedStageId ? (
+            <div
+              id="cert-stage-filter"
+              className="w-full min-h-[34px] px-2 flex items-center text-xs sm:text-sm font-semibold text-slate-800 bg-slate-100 border border-slate-200 rounded-lg truncate"
+            >
+              {(() => {
+                const st = orderedStages.find((s) => s.id === lockedStageId);
+                return st
+                  ? `Etapa ${String(st.stageNumber).padStart(2, '0')} — ${st.name}`
+                  : 'Etapa selecionada';
+              })()}
+            </div>
+          ) : (
+            <select
+              id="cert-stage-filter"
+              value={stageFilterId}
+              onChange={(e) => setStageFilterId(e.target.value)}
+              className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+            >
+              <option value="all">Qualquer etapa</option>
+              {orderedStages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="col-span-2 sm:col-span-4">
@@ -541,7 +567,7 @@ export function CertificateGeneratorCard({
           <strong className="font-mono tabular-nums text-slate-900">
             {clampedMaxPosition} primeiros colocados
           </strong>{' '}
-          {stageFilterId === 'all' ? 'em alguma etapa pontuada' : 'nesta etapa'} (
+          {effectiveStageFilterId === 'all' ? 'em alguma etapa pontuada' : 'nesta etapa'} (
           {isTimeModality
             ? 'é necessário ter tempo registrado nos 10 min'
             : 'é necessário ter cantos registrados nos 10 min'}

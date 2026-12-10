@@ -420,14 +420,14 @@ export async function exportBirdStatsToPng(
 
     // Table Header
     const columns = [
-      { label: 'Etapa', width: 290, align: 'left' as const },
-      { label: 'Data', width: 110, align: 'left' as const },
-      { label: 'Estaca', width: 80, align: 'right' as const },
-      { label: 'Colocação', width: 135, align: 'right' as const },
-      { label: `${p1Min} min`, width: 95, align: 'right' as const },
-      { label: `${p2Min} min`, width: 95, align: 'right' as const },
-      { label: 'Total', width: 95, align: 'right' as const },
-      { label: 'Pontos', width: 132, align: 'right' as const },
+      { label: 'Etapa', width: 256, align: 'left' as const },
+      { label: 'Data', width: 100, align: 'left' as const },
+      { label: 'Estaca', width: 68, align: 'right' as const },
+      { label: 'Colocação', width: 232, align: 'right' as const },
+      { label: `${p1Min} min`, width: 86, align: 'right' as const },
+      { label: `${p2Min} min`, width: 86, align: 'right' as const },
+      { label: 'Total', width: 86, align: 'right' as const },
+      { label: 'Pontos', width: 118, align: 'right' as const },
     ];
 
     drawRoundedRect(ctx, paddingX, y, contentWidth, tableHeaderHeight, 8);
@@ -480,7 +480,7 @@ export async function exportBirdStatsToPng(
 
         const stageLabel = `E${String(row.stageNumber).padStart(2, '0')} — ${row.stageName}`;
         const posLabel = !row.participated
-          ? 'Não participou'
+          ? 'Não participou ou Não pontuou'
           : row.position !== null
             ? `${row.position}º lugar`
             : `Aguardando ${p1Min}m`;
@@ -828,14 +828,14 @@ export async function exportBirdStatsToPdf(
   drawPdfCanarioWatermark();
 
   const pdfCols = [
-    { label: 'Etapa', width: 56, align: 'left' as const },
-    { label: 'Data', width: 21, align: 'left' as const },
-    { label: 'Est.', width: 12, align: 'right' as const },
-    { label: 'Colocação', width: 26, align: 'right' as const },
-    { label: `${p1Min}m`, width: 17, align: 'right' as const },
-    { label: `${p2Min}m`, width: 17, align: 'right' as const },
-    { label: 'Total', width: 17, align: 'right' as const },
-    { label: 'Pontos', width: 20, align: 'right' as const },
+    { label: 'Etapa', width: 45, align: 'left' as const },
+    { label: 'Data', width: 19, align: 'left' as const },
+    { label: 'Est.', width: 11, align: 'right' as const },
+    { label: 'Colocação', width: 46, align: 'right' as const },
+    { label: `${p1Min}m`, width: 16, align: 'right' as const },
+    { label: `${p2Min}m`, width: 16, align: 'right' as const },
+    { label: 'Total', width: 16, align: 'right' as const },
+    { label: 'Pontos', width: 17, align: 'right' as const },
   ];
 
   const drawTableHeader = (topY: number) => {
@@ -919,7 +919,7 @@ export async function exportBirdStatsToPdf(
 
       const stageLabel = `E${String(row.stageNumber).padStart(2, '0')} — ${row.stageName}`;
       const posLabel = !row.participated
-        ? 'Não participou'
+        ? 'Não participou ou Não pontuou'
         : row.position !== null
           ? `${row.position}º lugar`
           : `Aguard. ${p1Min}m`;
@@ -940,8 +940,6 @@ export async function exportBirdStatsToPdf(
       let cx = marginX;
       pdfCols.forEach((col, cIdx) => {
         const raw = vals[cIdx];
-        const maxChars = Math.max(4, Math.floor(col.width * 0.56));
-        const text = raw.length > maxChars ? `${raw.slice(0, maxChars - 1)}…` : raw;
 
         if (cIdx === 0) {
           doc.setFont('helvetica', row.participated ? 'bold' : 'normal');
@@ -959,7 +957,22 @@ export async function exportBirdStatsToPdf(
           else doc.setTextColor(148, 163, 184);
         }
 
-        doc.setFontSize(isCanarioModality ? 8.5 : 7.5);
+        const baseFontSize = isCanarioModality ? 8.5 : 7.5;
+        let fontSize = baseFontSize;
+        doc.setFontSize(fontSize);
+        const maxWidth = col.width - 3;
+        while (fontSize > 6.2 && doc.getTextWidth(raw) > maxWidth) {
+          fontSize -= 0.4;
+          doc.setFontSize(fontSize);
+        }
+        let text = raw;
+        if (doc.getTextWidth(text) > maxWidth) {
+          while (text.length > 2 && doc.getTextWidth(`${text}…`) > maxWidth) {
+            text = text.slice(0, -1);
+          }
+          text = `${text}…`;
+        }
+
         if (col.align === 'right') {
           doc.text(text, cx + col.width - 2, y + (isCanarioModality ? 5.3 : 4.9), { align: 'right' });
         } else {
