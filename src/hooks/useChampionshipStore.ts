@@ -17,6 +17,7 @@ import type {
   ModalityRules,
   MultiChampionshipState,
   Stage,
+  StageCertificateTheme,
   StageEntry,
   StageReminderConfig,
   TiebreakMode,
@@ -25,7 +26,45 @@ import { BIRD_MODALITIES } from '../types/championship';
 import {
   getDefaultModalityRules,
   getNextAvailableStakeNumber,
+  normalizeBirdName,
 } from '../utils/scoring';
+
+function getBirdSignature(bird: Pick<Bird, 'name' | 'ownerName'>): string {
+  return `${normalizeBirdName(bird.name)}::${normalizeBirdName(bird.ownerName)}`;
+}
+
+function collectModalityBirdDatabase(
+  championships: Championship[],
+  modality: BirdModality,
+  priorityChampionshipId?: string
+): Bird[] {
+  const ordered = championships
+    .filter((c) => c.modality === modality)
+    .sort((a, b) => {
+      if (a.id === priorityChampionshipId) return -1;
+      if (b.id === priorityChampionshipId) return 1;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+
+  const result: Bird[] = [];
+  const seenAcrossChamps = new Set<string>();
+
+  for (const champ of ordered) {
+    const champKeys = new Set<string>();
+    for (const bird of champ.birds) {
+      const sig = getBirdSignature(bird);
+      if (!sig || sig === '::') continue;
+      if (seenAcrossChamps.has(sig)) continue;
+      result.push(bird);
+      champKeys.add(sig);
+    }
+    for (const key of champKeys) {
+      seenAcrossChamps.add(key);
+    }
+  }
+
+  return result;
+}
 
 const LEGACY_STORAGE_KEY_V2 = 'canto_anilha_championship_v2';
 const STORAGE_KEY_V3 = 'canto_anilha_championship_v3';
@@ -55,6 +94,10 @@ function sanitizeStages(
       typeof s.closedAt === 'string' && s.closedAt
         ? s.closedAt
         : legacyChampionshipClosedAt,
+    certificateTheme:
+      s.certificateTheme === 'flag' || s.certificateTheme === 'dark_gold'
+        ? s.certificateTheme
+        : undefined,
   }));
 }
 
@@ -195,6 +238,7 @@ function sanitizeChampionship(raw: Partial<Championship>): Championship {
     entries,
     stageReminder: sanitizeStageReminder(raw.stageReminder),
     eventLogoDataUrl: resolveLoadedEventLogo(raw.eventLogoDataUrl),
+    certificateLogoDataUrl: sanitizeEventLogo(raw.certificateLogoDataUrl),
   };
 }
 
@@ -399,6 +443,29 @@ export function useChampionshipStore() {
     });
   }, [multiState.championships]);
 
+  const modalityBirdCounts = useMemo(() => {
+    const counts = {} as Record<BirdModality, number>;
+    for (const mod of BIRD_MODALITIES) {
+      counts[mod] = collectModalityBirdDatabase(
+        multiState.championships,
+        mod,
+        activeChampionship.id
+      ).length;
+    }
+    return counts;
+  }, [multiState.championships, activeChampionship.id]);
+
+  const missingModalityDatabaseBirds = useMemo(() => {
+    const existingSignatures = new Set(
+      activeChampionship.birds.map((b) => getBirdSignature(b))
+    );
+    return collectModalityBirdDatabase(
+      multiState.championships,
+      activeChampionship.modality,
+      activeChampionship.id
+    ).filter((b) => !existingSignatures.has(getBirdSignature(b)));
+  }, [multiState.championships, activeChampionship]);
+
   // Backward-compatible ChampionshipState projection for the active championship
   const state: ChampionshipState = useMemo(
     () => ({
@@ -409,6 +476,7 @@ export function useChampionshipStore() {
       entries: activeChampionship.entries,
       stageReminder: activeChampionship.stageReminder,
       eventLogoDataUrl: activeChampionship.eventLogoDataUrl,
+      certificateLogoDataUrl: activeChampionship.certificateLogoDataUrl,
     }),
     [activeChampionship]
   );
@@ -447,6 +515,7 @@ export function useChampionshipStore() {
       seasonYear: number;
       plannedStages: number;
       rules: ModalityRules;
+      importExistingBirds?: boolean;
     }): { ok: boolean; error?: string; championship?: Championship } => {
       const trimmedName = input.name.trim();
       const parsedYear = Math.floor(Number(input.seasonYear));
@@ -465,16 +534,32 @@ export function useChampionshipStore() {
         };
       }
 
+      const targetModality = sanitizeModality(input.modality);
+      const shouldImportBirds = input.importExistingBirds !== false;
+      const databaseBirds = shouldImportBirds
+        ? collectModalityBirdDatabase(
+            multiState.championships,
+            targetModality,
+            multiState.activeChampionshipId
+          ).map((b) => ({
+            id: generateId('bird'),
+            name: b.name,
+            ownerName: b.ownerName,
+            isMember: b.isMember,
+            createdAt: b.createdAt,
+          }))
+        : [];
+
       const newChamp: Championship = {
         id: generateId('champ'),
         name: trimmedName,
-        modality: sanitizeModality(input.modality),
+        modality: targetModality,
         seasonYear: parsedYear,
         plannedStages: parsedPlanned,
-        rules: sanitizeRules(input.rules, input.modality),
+        rules: sanitizeRules(input.rules, targetModality),
         status: 'Em andamento',
         createdAt: new Date().toISOString(),
-        birds: [],
+        birds: databaseBirds,
         stages: [],
         entries: [],
         stageReminder: {
@@ -493,7 +578,7 @@ export function useChampionshipStore() {
 
       return { ok: true, championship: newChamp };
     },
-    []
+    [multiState.championships, multiState.activeChampionshipId]
   );
 
   const closeChampionship = useCallback(
@@ -658,6 +743,47 @@ export function useChampionshipStore() {
     [activeChampionship.status, updateActiveChampionship]
   );
 
+  const updateCertificateLogo = useCallback(
+    (logoDataUrl: string | undefined, championshipId?: string) => {
+      const targetId = championshipId ?? activeChampionship.id;
+      setMultiState((prev) => ({
+        ...prev,
+        championships: prev.championships.map((c) => {
+          if (c.id !== targetId || c.status === 'Encerrado') return c;
+          return {
+            ...c,
+            certificateLogoDataUrl:
+              logoDataUrl === undefined ? undefined : sanitizeEventLogo(logoDataUrl),
+          };
+        }),
+      }));
+    },
+    [activeChampionship.id]
+  );
+
+  const updateStageCertificateTheme = useCallback(
+    (
+      stageId: string,
+      theme: StageCertificateTheme,
+      championshipId?: string
+    ) => {
+      const targetId = championshipId ?? activeChampionship.id;
+      setMultiState((prev) => ({
+        ...prev,
+        championships: prev.championships.map((c) => {
+          if (c.id !== targetId || c.status === 'Encerrado') return c;
+          return {
+            ...c,
+            stages: c.stages.map((s) =>
+              s.id === stageId ? { ...s, certificateTheme: theme } : s
+            ),
+          };
+        }),
+      }));
+    },
+    [activeChampionship.id]
+  );
+
   // --- BIRDS CRUD (sem número da anilha) ---
   const addBird = useCallback(
     (input: { name: string; ownerName: string; isMember: boolean }): {
@@ -691,6 +817,52 @@ export function useChampionshipStore() {
     },
     [activeChampionship.status, updateActiveChampionship]
   );
+
+  const importMissingModalityBirds = useCallback((): {
+    ok: boolean;
+    addedCount: number;
+    error?: string;
+  } => {
+    if (activeChampionship.status === 'Encerrado') {
+      return {
+        ok: false,
+        addedCount: 0,
+        error: 'Campeonato encerrado. Não é possível importar aves.',
+      };
+    }
+
+    const addedCount = missingModalityDatabaseBirds.length;
+    if (addedCount === 0) {
+      return { ok: true, addedCount: 0 };
+    }
+
+    setMultiState((prev) => {
+      const target = prev.championships.find((c) => c.id === prev.activeChampionshipId);
+      if (!target || target.status === 'Encerrado') return prev;
+      const existingSignatures = new Set(target.birds.map((b) => getBirdSignature(b)));
+      const missing = collectModalityBirdDatabase(
+        prev.championships,
+        target.modality,
+        target.id
+      ).filter((b) => !existingSignatures.has(getBirdSignature(b)));
+      if (missing.length === 0) return prev;
+      const cloned: Bird[] = missing.map((b) => ({
+        id: generateId('bird'),
+        name: b.name,
+        ownerName: b.ownerName,
+        isMember: b.isMember,
+        createdAt: b.createdAt,
+      }));
+      return {
+        ...prev,
+        championships: prev.championships.map((c) =>
+          c.id === target.id ? { ...c, birds: [...c.birds, ...cloned] } : c
+        ),
+      };
+    });
+
+    return { ok: true, addedCount };
+  }, [activeChampionship.status, missingModalityDatabaseBirds]);
 
   const updateBird = useCallback(
     (
@@ -1285,6 +1457,8 @@ export function useChampionshipStore() {
     activeChampionships,
     closedChampionships,
     closedStageRecords,
+    modalityBirdCounts,
+    missingModalityBirdsCount: missingModalityDatabaseBirds.length,
     state,
     selectChampionship,
     createChampionship,
@@ -1293,7 +1467,10 @@ export function useChampionshipStore() {
     updateChampionshipSettings,
     updateStageReminder,
     updateEventLogo,
+    updateCertificateLogo,
+    updateStageCertificateTheme,
     addBird,
+    importMissingModalityBirds,
     updateBird,
     deleteBird,
     addStage,

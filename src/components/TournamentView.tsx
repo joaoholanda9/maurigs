@@ -38,6 +38,7 @@ import {
   isTimeScoredModality,
   normalizeBirdName,
 } from '../utils/scoring';
+import { getModalityTheme } from '../utils/modalityTheme';
 import { MemberFilterControl } from './MemberFilterControl';
 import { JudgeFocusModal, StageStopwatch, useStageTimer } from './StageStopwatch';
 import { StakeNumberInput } from './StakeNumberInput';
@@ -744,9 +745,18 @@ export function TournamentView({
       {/* Compact Stage Selector + Sub-tabs */}
       <div className="bg-white border border-slate-200 rounded-xl p-2.5 space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
-            {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {modality && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${getModalityTheme(modality).badgeClass}`}
+              >
+                {modality}
+              </span>
+            )}
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 truncate">
+              {championshipName} · Temporada {seasonYear}
+            </p>
+          </div>
           {!isStageReadOnly && onCloseStage && !confirmCloseStageOpen && (
             <button
               type="button"

@@ -23,6 +23,7 @@ import {
   normalizeBirdName,
   parseStakeNumeric,
 } from '../utils/scoring';
+import { getModalityTheme } from '../utils/modalityTheme';
 import { StakeNumberInput } from './StakeNumberInput';
 import { TimeScoreInput } from './TimeScoreInput';
 
@@ -377,9 +378,18 @@ export function MobileRegisterView({
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
-            {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {modality && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${getModalityTheme(modality).badgeClass}`}
+              >
+                {modality}
+              </span>
+            )}
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 truncate">
+              {championshipName} · Temporada {seasonYear}
+            </p>
+          </div>
           <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
             Registro Mobile
           </h1>

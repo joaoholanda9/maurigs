@@ -19,6 +19,7 @@ import {
   type BirdModality,
   type ClosedStageRecord,
   type MemberFilter,
+  type StageCertificateTheme,
 } from '../types/championship';
 import { exportReportToExcel, exportReportToPng } from '../utils/reportExport';
 import {
@@ -29,6 +30,7 @@ import {
   formatScoreValue,
   isTimeScoredModality,
 } from '../utils/scoring';
+import { CLOSED_STAGE_BADGE_CLASS, getModalityTheme } from '../utils/modalityTheme';
 import { CertificateGeneratorCard } from './CertificateGeneratorCard';
 import { MemberFilterControl } from './MemberFilterControl';
 
@@ -39,6 +41,15 @@ interface HistoryViewProps {
     stageId: string,
     championshipId: string
   ) => { ok: boolean; error?: string };
+  onUpdateCertificateLogo?: (
+    logoDataUrl: string | undefined,
+    championshipId: string
+  ) => void;
+  onUpdateStageCertificateTheme?: (
+    stageId: string,
+    theme: StageCertificateTheme,
+    championshipId: string
+  ) => void;
   onClearPreselection?: () => void;
 }
 
@@ -66,6 +77,8 @@ export function HistoryView({
   closedStages,
   preselectedStageKey,
   onReopenStage,
+  onUpdateCertificateLogo,
+  onUpdateStageCertificateTheme,
   onClearPreselection,
 }: HistoryViewProps) {
   const [modalityFilter, setModalityFilter] = useState<'Todas' | BirdModality>('Todas');
@@ -328,7 +341,8 @@ export function HistoryView({
       stageLocation: stage.address,
       issuedAtText: emittedLabel,
       filterLabel: FILTER_LABELS[memberFilter],
-      eventLogoDataUrl: championship.eventLogoDataUrl,
+      eventLogoDataUrl:
+        championship.certificateLogoDataUrl ?? championship.eventLogoDataUrl,
       infoBlocks: [
         {
           label: 'Etapa Encerrada',
@@ -479,18 +493,25 @@ export function HistoryView({
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-2 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2.5 min-w-0">
-              {championship.eventLogoDataUrl && (
+              {(championship.certificateLogoDataUrl ?? championship.eventLogoDataUrl) && (
                 <img
-                  src={championship.eventLogoDataUrl}
+                  src={championship.certificateLogoDataUrl ?? championship.eventLogoDataUrl}
                   alt={`Logotipo ${championship.name}`}
-                  className="w-10 h-10 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                  className="w-10 h-10 object-contain bg-transparent shrink-0"
                 />
               )}
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
-                  {championship.name} · {championship.modality} · Temporada {championship.seasonYear}
-                </p>
-                <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold ${getModalityTheme(championship.modality).badgeClass}`}
+                  >
+                    {championship.modality} · {championship.seasonYear}
+                  </span>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 truncate">
+                    {championship.name}
+                  </p>
+                </div>
+                <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-tight truncate mt-0.5">
                   Etapa {String(stage.stageNumber).padStart(2, '0')} — {stage.name}
                 </h1>
                 <p className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
@@ -507,7 +528,9 @@ export function HistoryView({
             </div>
 
             <div className="flex flex-col items-start md:items-end gap-0.5 shrink-0">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-bold">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${CLOSED_STAGE_BADGE_CLASS}`}
+              >
                 <Lock className="w-3 h-3" />
                 Etapa Encerrada (Somente Leitura)
               </span>
@@ -758,6 +781,18 @@ export function HistoryView({
           birds={championship.birds}
           entries={championship.entries}
           eventLogoDataUrl={championship.eventLogoDataUrl}
+          certificateLogoDataUrl={championship.certificateLogoDataUrl}
+          onUpdateCertificateLogo={
+            onUpdateCertificateLogo
+              ? (logo) => onUpdateCertificateLogo(logo, championship.id)
+              : undefined
+          }
+          onUpdateStageCertificateTheme={
+            onUpdateStageCertificateTheme
+              ? (stId, theme) =>
+                  onUpdateStageCertificateTheme(stId, theme, championship.id)
+              : undefined
+          }
           readOnly
           scoringPositions={scoringPositions}
           minPart1ToScore={minPart1ToScore}
@@ -809,7 +844,7 @@ export function HistoryView({
             className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 cursor-pointer"
           >
             <option value="Todas">Todas</option>
-            {BIRD_MODALITIES.map((mod) => (
+            {BIRD_MODALITIES.filter((mod) => mod !== 'Papa-Capim').map((mod) => (
               <option key={mod} value={mod}>
                 {mod}
               </option>
@@ -889,19 +924,24 @@ export function HistoryView({
           {filteredClosedStages.map(({ championship, stage }) => {
             const key = makeRecordKey(championship.id, stage.id);
             const summary = cardSummaries.get(key);
+            const theme = getModalityTheme(championship.modality);
             return (
               <button
                 key={key}
                 type="button"
                 onClick={() => setSelectedRecordKey(key)}
-                className="text-left rounded-2xl border border-slate-200 bg-white hover:border-emerald-500 hover:shadow-sm p-3 transition-all cursor-pointer space-y-2 flex flex-col justify-between"
+                className={`text-left rounded-2xl border border-slate-200 border-t-4 ${theme.cardBorderTopClass} ${theme.cardHoverBorderClass} bg-white hover:shadow-sm p-3 transition-all cursor-pointer space-y-2 flex flex-col justify-between`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[10px] font-bold">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold ${theme.badgeClass}`}
+                    >
                       {championship.modality} · {championship.seasonYear}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-bold">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${CLOSED_STAGE_BADGE_CLASS}`}
+                    >
                       <Lock className="w-2.5 h-2.5" />
                       Encerrada
                     </span>
@@ -911,7 +951,7 @@ export function HistoryView({
                     <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 leading-snug truncate">
                       Etapa {String(stage.stageNumber).padStart(2, '0')} — {stage.name}
                     </h2>
-                    <p className="text-[11px] font-medium text-emerald-800 truncate">
+                    <p className={`text-[11px] font-semibold truncate ${theme.textAccentClass}`}>
                       {championship.name}
                     </p>
                   </div>

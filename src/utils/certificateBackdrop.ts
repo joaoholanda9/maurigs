@@ -205,3 +205,265 @@ export function buildCertificateBackdropDataUrl(
   );
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+
+function buildGoldLuxuryCornerGroup(transform: string): string {
+  return `
+    <g transform="${transform}">
+      <!-- Outer Gold Corner Vine & Scroll -->
+      <path
+        d="M 10,185 C 12,115 30,66 68,36 C 98,14 142,10 185,10"
+        fill="none"
+        stroke="url(#goldLeafGrad)"
+        stroke-width="2.2"
+        stroke-linecap="round"
+      />
+      <path
+        d="M 24,150 C 28,104 46,66 80,44 C 106,27 132,22 158,20"
+        fill="none"
+        stroke="#e8ca74"
+        stroke-width="1.35"
+        stroke-linecap="round"
+        opacity="0.9"
+      />
+      <!-- Inner Delicate Filigree Curl -->
+      <path
+        d="M 40,94 C 36,68 48,48 72,38 C 88,31 104,35 106,46 C 108,54 98,60 90,55"
+        fill="none"
+        stroke="#f3d98b"
+        stroke-width="1.3"
+        stroke-linecap="round"
+      />
+      <path
+        d="M 94,40 C 68,36 48,48 38,72 C 31,88 35,104 46,106 C 54,108 60,98 55,90"
+        fill="none"
+        stroke="#f3d98b"
+        stroke-width="1.3"
+        stroke-linecap="round"
+      />
+
+      <!-- Horizontal Gold Laurel Leaves -->
+      <path d="M 60,28 C 74,17 92,16 105,23 C 91,31 74,33 60,28 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 88,24 C 102,13 120,13 133,20 C 119,28 102,29 88,24 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 116,20 C 130,10 148,10 160,16 C 146,24 130,25 116,20 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 144,17 C 156,8 172,8 184,14 C 170,21 156,22 144,17 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 76,34 C 92,38 108,36 120,29 C 106,25 90,26 76,34 Z" fill="#c79b38" opacity="0.9" />
+      <path d="M 106,30 C 122,34 138,32 148,25 C 134,21 120,22 106,30 Z" fill="#c79b38" opacity="0.9" />
+
+      <!-- Vertical Gold Laurel Leaves -->
+      <path d="M 28,60 C 17,74 16,92 23,105 C 31,91 33,74 28,60 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 24,88 C 13,102 13,120 20,133 C 28,119 29,102 24,88 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 20,116 C 10,130 10,148 16,160 C 24,146 25,130 20,116 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 17,144 C 8,156 8,172 14,184 C 21,170 22,156 17,144 Z" fill="url(#goldLeafGrad)" />
+      <path d="M 34,76 C 38,92 36,108 29,120 C 25,106 26,90 34,76 Z" fill="#c79b38" opacity="0.9" />
+      <path d="M 30,106 C 34,122 32,138 25,148 C 21,134 22,120 30,106 Z" fill="#c79b38" opacity="0.9" />
+
+      <!-- Corner Rosette Node -->
+      <circle cx="30" cy="30" r="5" fill="#d9b252" />
+      <circle cx="30" cy="30" r="2.1" fill="#131820" />
+      <circle cx="52" cy="22" r="2" fill="#f3d98b" />
+      <circle cx="22" cy="52" r="2" fill="#f3d98b" />
+    </g>
+  `;
+}
+
+export function buildDarkGoldLuxuryBackdropDataUrl(
+  width = 1200,
+  height = 896
+): string {
+  const outerPad = 24;
+  const innerPad = 33;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+  <defs>
+    <radialGradient id="obsidianBg" cx="50%" cy="46%" r="70%">
+      <stop offset="0%" stop-color="#1b222c" />
+      <stop offset="56%" stop-color="#11161d" />
+      <stop offset="100%" stop-color="#080b0f" />
+    </radialGradient>
+    <linearGradient id="goldFrameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2d584" />
+      <stop offset="32%" stop-color="#b98d32" />
+      <stop offset="68%" stop-color="#f5df9c" />
+      <stop offset="100%" stop-color="#a67a22" />
+    </linearGradient>
+    <linearGradient id="goldLeafGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6df98" />
+      <stop offset="55%" stop-color="#d4aa49" />
+      <stop offset="100%" stop-color="#9e7420" />
+    </linearGradient>
+    <radialGradient id="topAura" cx="50%" cy="13%" r="30%">
+      <stop offset="0%" stop-color="#d4af37" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#d4af37" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="${width}" height="${height}" fill="url(#obsidianBg)" />
+  <rect x="0" y="0" width="${width}" height="${height}" fill="url(#topAura)" />
+
+  <!-- Outer & Inner Metallic Gold Frame Borders -->
+  <rect
+    x="${outerPad}"
+    y="${outerPad}"
+    width="${width - outerPad * 2}"
+    height="${height - outerPad * 2}"
+    rx="4"
+    fill="none"
+    stroke="url(#goldFrameGrad)"
+    stroke-width="2.2"
+  />
+  <rect
+    x="${innerPad}"
+    y="${innerPad}"
+    width="${width - innerPad * 2}"
+    height="${height - innerPad * 2}"
+    rx="2"
+    fill="none"
+    stroke="#e2bf63"
+    stroke-width="1.1"
+    opacity="0.88"
+  />
+
+  <!-- Four Corner Gold Botanical Laurel & Filigree Ornaments -->
+  ${buildGoldLuxuryCornerGroup(`translate(${outerPad + 6}, ${outerPad + 6})`)}
+  ${buildGoldLuxuryCornerGroup(`translate(${width - outerPad - 6}, ${outerPad + 6}) scale(-1, 1)`)}
+  ${buildGoldLuxuryCornerGroup(`translate(${outerPad + 6}, ${height - outerPad - 6}) scale(1, -1)`)}
+  ${buildGoldLuxuryCornerGroup(`translate(${width - outerPad - 6}, ${height - outerPad - 6}) scale(-1, -1)`)}
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function buildDarkGoldMetricsCornerDataUrl(): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <g fill="none" stroke="#e2bf63" stroke-linecap="round">
+    <path d="M 6,46 C 6,22 18,8 46,6" stroke-width="1.5" opacity="0.92" />
+    <path d="M 10,34 C 12,18 22,12 34,10" stroke-width="1.1" opacity="0.8" />
+    <path d="M 18,40 C 16,28 22,20 32,20 C 38,20 42,24 40,29 C 38,33 32,32 31,28" stroke-width="1.15" opacity="0.88" />
+    <path d="M 40,18 C 28,16 20,22 20,32 C 20,38 24,42 29,40 C 33,38 32,32 28,31" stroke-width="1.15" opacity="0.88" />
+  </g>
+  <circle cx="13" cy="13" r="2.2" fill="#f3d889" />
+  <circle cx="24" cy="11" r="1.4" fill="#d9b252" />
+  <circle cx="11" cy="24" r="1.4" fill="#d9b252" />
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function buildDarkGoldSealDataUrl(): string {
+  // Scalloped metallic gold rosette seal with black satin ribbons & gold edge trim
+  const cx = 100;
+  const cy = 92;
+  const teeth = 24;
+  const outerR = 72;
+  const innerR = 64;
+  const points: string[] = [];
+  for (let i = 0; i < teeth * 2; i++) {
+    const angle = (Math.PI * i) / teeth - Math.PI / 2;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const x = (cx + Math.cos(angle) * r).toFixed(2);
+    const y = (cy + Math.sin(angle) * r).toFixed(2);
+    points.push(`${x},${y}`);
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 228" width="200" height="228">
+  <defs>
+    <linearGradient id="blackRibbonL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#222834" />
+      <stop offset="50%" stop-color="#11141a" />
+      <stop offset="100%" stop-color="#07090d" />
+    </linearGradient>
+    <linearGradient id="blackRibbonR" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#282f3c" />
+      <stop offset="55%" stop-color="#12161d" />
+      <stop offset="100%" stop-color="#07090d" />
+    </linearGradient>
+    <radialGradient id="sealGoldDisc" cx="38%" cy="34%" r="68%">
+      <stop offset="0%" stop-color="#fff0b3" />
+      <stop offset="38%" stop-color="#e3bc5b" />
+      <stop offset="78%" stop-color="#b88827" />
+      <stop offset="100%" stop-color="#8c6314" />
+    </radialGradient>
+    <linearGradient id="sealRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#faeaad" />
+      <stop offset="50%" stop-color="#c49431" />
+      <stop offset="100%" stop-color="#f3d888" />
+    </linearGradient>
+    <filter id="sealDrop" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000000" flood-opacity="0.65" />
+    </filter>
+  </defs>
+
+  <!-- Left & Right Black Ribbons with Gold Edge Trim -->
+  <g filter="url(#sealDrop)">
+    <polygon
+      points="66,134 98,144 68,218 52,199 30,206"
+      fill="url(#blackRibbonL)"
+      stroke="#d4af37"
+      stroke-width="2"
+      stroke-linejoin="round"
+    />
+    <polygon
+      points="134,134 102,144 132,218 148,199 170,206"
+      fill="url(#blackRibbonR)"
+      stroke="#d4af37"
+      stroke-width="2"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- Scalloped Gold Medal -->
+  <g filter="url(#sealDrop)">
+    <polygon
+      points="${points.join(' ')}"
+      fill="url(#sealRim)"
+      stroke="#7a5310"
+      stroke-width="1.5"
+      stroke-linejoin="round"
+    />
+    <circle cx="${cx}" cy="${cy}" r="56" fill="url(#sealGoldDisc)" stroke="#fce9a6" stroke-width="1.5" />
+    <circle cx="${cx}" cy="${cy}" r="49" fill="none" stroke="#996b18" stroke-width="1.4" opacity="0.72" />
+    <circle cx="${cx}" cy="${cy}" r="46" fill="none" stroke="#fff3c4" stroke-width="0.9" opacity="0.65" />
+  </g>
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function buildGoldAopeCrestDataUrl(): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 196" width="440" height="196">
+  <defs>
+    <linearGradient id="aopeBirdGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="48%" stop-color="#4ade80" />
+      <stop offset="82%" stop-color="#bef264" />
+      <stop offset="100%" stop-color="#fde047" />
+    </linearGradient>
+    <linearGradient id="aopeTextGold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#faeaad" />
+      <stop offset="55%" stop-color="#dfba58" />
+      <stop offset="100%" stop-color="#b68726" />
+    </linearGradient>
+  </defs>
+  <path d="M 164,95 Q 220,86 276,94" fill="none" stroke="#e6c368" stroke-width="4" stroke-linecap="round" />
+  <path d="M 181,92 L 171,83" fill="none" stroke="#e6c368" stroke-width="3" stroke-linecap="round" />
+  <g fill="none" stroke="#e6c368" stroke-width="3" stroke-linecap="round">
+    <path d="M 213,77 L 209,90" />
+    <path d="M 224,78 L 221,90" />
+  </g>
+  <path
+    fill="url(#aopeBirdGold)"
+    fill-rule="evenodd"
+    d="M 212,18 C 221,17 228,21 232,27 L 246,26 L 234,33 L 244,38 L 231,39 C 226,48 228,60 227,73 C 222,80 209,81 200,74 L 174,89 L 168,82 L 192,63 C 188,48 195,28 212,18 Z M 225,27.5 A 2.4,2.4 0 1,0 225,32.3 A 2.4,2.4 0 1,0 225,27.5 Z"
+  />
+  <g fill="none" stroke="#fde047" stroke-width="3" stroke-linecap="round">
+    <path d="M 253,24 A 11,11 0 0,1 253,39" />
+    <path d="M 260,18 A 19,19 0 0,1 260,45" />
+  </g>
+  <text
+    x="220"
+    y="174"
+    text-anchor="middle"
+    fill="url(#aopeTextGold)"
+    font-family="Tahoma, Verdana, Geneva, sans-serif"
+    font-size="94"
+    font-weight="900"
+    letter-spacing="10"
+  >AOPE</text>
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}

@@ -1,10 +1,20 @@
-import { Award, FileText, ImageDown, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { Award, FileText, ImageDown, RotateCcw, Upload } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_EVENT_LOGO_URL } from '../hooks/useChampionshipStore';
-import type { Bird, BirdModality, Stage, StageEntry } from '../types/championship';
+import defaultAopeLogo from '../assets/aope-logo.svg';
+import type {
+  Bird,
+  BirdModality,
+  Stage,
+  StageCertificateTheme,
+  StageEntry,
+} from '../types/championship';
 import {
   buildBotanicalCornerDataUrl,
   buildCertificateWatermarkDataUrl,
+  buildDarkGoldLuxuryBackdropDataUrl,
+  buildDarkGoldMetricsCornerDataUrl,
+  buildDarkGoldSealDataUrl,
+  buildGoldAopeCrestDataUrl,
 } from '../utils/certificateBackdrop';
 import {
   type CertificateData,
@@ -14,14 +24,21 @@ import {
   getCertificateCustomWatermarkUrl,
   getCustomSealCertificateTemplateUrl,
   hexToRgba,
+  loadGoldLuxuryWatermarkCanvas,
   normalizeSingleLineAddress,
   prepareCertificateWatermarkCanvas,
+  prepareCustomSealTemplateWithoutAope,
+  prepareTransparentCertificateLogoCanvas,
+  resolveEffectiveCertificateTheme,
 } from '../utils/certificateExport';
 import {
   loadTrimmedPresidentSignature,
   PRESIDENT_SIGNATURE_PATH,
 } from '../utils/certificateSignature';
-import { loadImageElement } from '../utils/reportCanvasHelpers';
+import {
+  loadImageElement,
+  loadWhitePresidentSignatureCanvas,
+} from '../utils/reportCanvasHelpers';
 import {
   computeStageRanking,
   formatDatePtBr,
@@ -38,7 +55,12 @@ interface CertificateGeneratorCardProps {
   birds: Bird[];
   entries: StageEntry[];
   eventLogoDataUrl?: string;
-  onUpdateEventLogo?: (logoDataUrl: string | undefined) => void;
+  certificateLogoDataUrl?: string;
+  onUpdateCertificateLogo?: (logoDataUrl: string | undefined) => void;
+  onUpdateStageCertificateTheme?: (
+    stageId: string,
+    theme: StageCertificateTheme
+  ) => void;
   readOnly?: boolean;
   scoringPositions?: number;
   minPart1ToScore?: number;
@@ -69,8 +91,8 @@ function normalizeUploadedLogo(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Formato de imagem não suportado.'));
       img.onload = () => {
-        const maxW = 800;
-        const maxH = 400;
+        const maxW = 1000;
+        const maxH = 500;
         const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
         const w = Math.max(1, Math.round(img.naturalWidth * scale));
         const h = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -82,8 +104,10 @@ function normalizeUploadedLogo(file: File): Promise<string> {
           resolve(dataUrl);
           return;
         }
+        ctx.clearRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/png'));
+        const transparentCanvas = prepareTransparentCertificateLogoCanvas(canvas);
+        resolve(transparentCanvas.toDataURL('image/png'));
       };
       img.src = dataUrl;
     };
@@ -99,7 +123,9 @@ export function CertificateGeneratorCard({
   birds,
   entries,
   eventLogoDataUrl,
-  onUpdateEventLogo,
+  certificateLogoDataUrl,
+  onUpdateCertificateLogo,
+  onUpdateStageCertificateTheme,
   readOnly = false,
   scoringPositions = 30,
   minPart1ToScore = 1,
@@ -108,6 +134,10 @@ export function CertificateGeneratorCard({
   const isTimeModality = isTimeScoredModality(modality);
   const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(modality);
   const isCustomSealTemplate = Boolean(customSealTemplateUrl);
+  const effectiveCertificateLogoUrl = isCustomSealTemplate
+    ? certificateLogoDataUrl
+    : (certificateLogoDataUrl ?? eventLogoDataUrl);
+  const canEditLogo = Boolean(onUpdateCertificateLogo);
   const certificatePositionsLimit = modality
     ? Math.min(isCustomSealTemplate ? 30 : getModalityTopLimit(modality), scoringPositions)
     : scoringPositions;
@@ -118,6 +148,7 @@ export function CertificateGeneratorCard({
   const [exportingType, setExportingType] = useState<'png' | 'pdf' | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [signatureUrl, setSignatureUrl] = useState<string>(PRESIDENT_SIGNATURE_PATH);
+  const [whiteSignatureUrl, setWhiteSignatureUrl] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const addressRef = useRef<HTMLParagraphElement | null>(null);
   const customTemplateContainerRef = useRef<HTMLDivElement | null>(null);
@@ -136,6 +167,16 @@ export function CertificateGeneratorCard({
 
   const cornerOrnamentUrl = useMemo(() => buildBotanicalCornerDataUrl(), []);
   const watermarkUrl = useMemo(() => buildCertificateWatermarkDataUrl(), []);
+  const darkGoldBackdropUrl = useMemo(
+    () => buildDarkGoldLuxuryBackdropDataUrl(1200, 896),
+    []
+  );
+  const darkGoldCornerUrl = useMemo(
+    () => buildDarkGoldMetricsCornerDataUrl(),
+    []
+  );
+  const darkGoldSealUrl = useMemo(() => buildDarkGoldSealDataUrl(), []);
+  const goldAopeCrestUrl = useMemo(() => buildGoldAopeCrestDataUrl(), []);
   const customWatermarkRawUrl = getCertificateCustomWatermarkUrl(modality);
   const customBackgroundColor = getCertificateCustomBackgroundColor(modality);
   const [customWatermarkUrl, setCustomWatermarkUrl] = useState<string | null>(
@@ -143,6 +184,7 @@ export function CertificateGeneratorCard({
       ? customWatermarkRawUrl
       : null
   );
+  const [goldWatermarkUrl, setGoldWatermarkUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -182,6 +224,54 @@ export function CertificateGeneratorCard({
       active = false;
     };
   }, [customWatermarkRawUrl]);
+
+  const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | undefined>(
+    effectiveCertificateLogoUrl
+  );
+  const [cleanedCustomTemplateUrl, setCleanedCustomTemplateUrl] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (!effectiveCertificateLogoUrl) {
+      setPreparedLogoUrl(undefined);
+      return;
+    }
+    setPreparedLogoUrl(effectiveCertificateLogoUrl);
+    let active = true;
+    void loadImageElement(effectiveCertificateLogoUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const prepared = prepareTransparentCertificateLogoCanvas(img);
+        setPreparedLogoUrl(prepared.toDataURL('image/png'));
+      } catch {
+        setPreparedLogoUrl(effectiveCertificateLogoUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [effectiveCertificateLogoUrl]);
+
+  useEffect(() => {
+    if (!customSealTemplateUrl || !certificateLogoDataUrl) {
+      setCleanedCustomTemplateUrl(null);
+      return;
+    }
+    let active = true;
+    void loadImageElement(customSealTemplateUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const cleaned = prepareCustomSealTemplateWithoutAope(img);
+        setCleanedCustomTemplateUrl(cleaned.toDataURL('image/png'));
+      } catch {
+        setCleanedCustomTemplateUrl(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [customSealTemplateUrl, certificateLogoDataUrl]);
 
   const orderedStages = useMemo(
     () => [...stages].sort((a, b) => a.stageNumber - b.stageNumber),
@@ -256,6 +346,51 @@ export function CertificateGeneratorCard({
     [qualifyingRecords, selectedKey]
   );
 
+  const themeTargetStage = useMemo(() => {
+    if (activeRecord) return activeRecord.stage;
+    if (effectiveStageFilterId !== 'all') {
+      return orderedStages.find((s) => s.id === effectiveStageFilterId) ?? null;
+    }
+    return orderedStages[0] ?? null;
+  }, [activeRecord, effectiveStageFilterId, orderedStages]);
+
+  const activeCertificateTheme = resolveEffectiveCertificateTheme(
+    modality,
+    themeTargetStage?.certificateTheme,
+    themeTargetStage?.name
+  );
+  const isDarkGoldTheme = activeCertificateTheme === 'dark_gold';
+  const usesScaled1200Layout = isDarkGoldTheme || isCustomSealTemplate;
+
+  useEffect(() => {
+    if (!isDarkGoldTheme) return;
+    let active = true;
+    void loadGoldLuxuryWatermarkCanvas(modality).then((canvas) => {
+      if (!active || !canvas) return;
+      try {
+        setGoldWatermarkUrl(canvas.toDataURL('image/png'));
+      } catch {
+        setGoldWatermarkUrl(null);
+      }
+    });
+    void loadWhitePresidentSignatureCanvas().then((canvas) => {
+      if (!active || !canvas) return;
+      try {
+        setWhiteSignatureUrl(canvas.toDataURL('image/png'));
+      } catch {
+        setWhiteSignatureUrl(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isDarkGoldTheme, modality]);
+
+  const darkGoldCustomLogoUrl =
+    effectiveCertificateLogoUrl && effectiveCertificateLogoUrl !== defaultAopeLogo
+      ? (preparedLogoUrl ?? effectiveCertificateLogoUrl)
+      : undefined;
+
   const singleLineStageAddress = useMemo(
     () =>
       activeRecord?.stage.address
@@ -265,7 +400,7 @@ export function CertificateGeneratorCard({
   );
 
   const customBirdFontPx = useMemo(() => {
-    if (!isCustomSealTemplate || !activeRecord?.bird.name) return 40;
+    if (!usesScaled1200Layout || !activeRecord?.bird.name) return 40;
     if (typeof document === 'undefined') return 40;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -277,10 +412,10 @@ export function CertificateGeneratorCard({
       ctx.font = `700 ${size}px Tahoma, Verdana, Geneva, sans-serif`;
     }
     return size;
-  }, [isCustomSealTemplate, activeRecord?.bird.name]);
+  }, [usesScaled1200Layout, activeRecord?.bird.name]);
 
   useLayoutEffect(() => {
-    if (!isCustomSealTemplate || !activeRecord) return;
+    if (!usesScaled1200Layout || !activeRecord) return;
     const el = customTemplateContainerRef.current;
     if (!el) return;
 
@@ -297,15 +432,15 @@ export function CertificateGeneratorCard({
         : null;
     observer?.observe(el);
     return () => observer?.disconnect();
-  }, [isCustomSealTemplate, activeRecord]);
+  }, [usesScaled1200Layout, activeRecord]);
 
   useLayoutEffect(() => {
     const el = addressRef.current;
     if (!el || !singleLineStageAddress) return;
 
     const fitAddress = () => {
-      let px = isCustomSealTemplate ? 14 : window.innerWidth < 640 ? 11 : 12;
-      const minPx = isCustomSealTemplate ? 8.5 : 7;
+      let px = usesScaled1200Layout ? 14 : window.innerWidth < 640 ? 11 : 12;
+      const minPx = usesScaled1200Layout ? 8.5 : 7;
       el.style.fontSize = `${px}px`;
       while (px > minPx && el.scrollWidth > el.clientWidth + 1) {
         px -= 0.5;
@@ -321,7 +456,7 @@ export function CertificateGeneratorCard({
         : null;
     observer?.observe(el);
     return () => observer?.disconnect();
-  }, [singleLineStageAddress, isCustomSealTemplate, activeRecord?.key]);
+  }, [singleLineStageAddress, usesScaled1200Layout, activeRecord?.key]);
 
   const previewIssuedAtText = useMemo(() => {
     const now = new Date();
@@ -332,14 +467,14 @@ export function CertificateGeneratorCard({
   }, [selectedKey]);
 
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (readOnly || !onUpdateEventLogo) return;
+    if (!canEditLogo || !onUpdateCertificateLogo) return;
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setLogoError(null);
     try {
       const normalized = await normalizeUploadedLogo(file);
-      onUpdateEventLogo(normalized);
+      onUpdateCertificateLogo(normalized);
     } catch (err) {
       setLogoError(
         err instanceof Error ? err.message : 'Não foi possível carregar a logomarca.'
@@ -370,7 +505,8 @@ export function CertificateGeneratorCard({
       part1Songs: rec.part1Songs,
       part2Songs: rec.part2Songs,
       issuedAtText,
-      eventLogoDataUrl,
+      eventLogoDataUrl: effectiveCertificateLogoUrl,
+      certificateTheme: rec.stage.certificateTheme,
     };
   };
 
@@ -445,7 +581,7 @@ export function CertificateGeneratorCard({
           />
         </div>
 
-        <div className="col-span-1 sm:col-span-3">
+        <div className="col-span-1 sm:col-span-2">
           <label
             htmlFor="cert-stage-filter"
             className="block text-[10px] font-semibold text-slate-600 mb-0.5"
@@ -481,7 +617,17 @@ export function CertificateGeneratorCard({
           )}
         </div>
 
-        <div className="col-span-2 sm:col-span-4">
+        <div
+          className={`col-span-2 ${
+            canEditLogo && onUpdateStageCertificateTheme && themeTargetStage
+              ? 'sm:col-span-3'
+              : canEditLogo
+                ? 'sm:col-span-5'
+                : onUpdateStageCertificateTheme && themeTargetStage
+                  ? 'sm:col-span-5'
+                  : 'sm:col-span-8'
+          }`}
+        >
           <label
             htmlFor="cert-record-select"
             className="block text-[10px] font-semibold text-slate-600 mb-0.5"
@@ -507,7 +653,34 @@ export function CertificateGeneratorCard({
           </select>
         </div>
 
-        {!readOnly && onUpdateEventLogo && (
+        {onUpdateStageCertificateTheme && themeTargetStage && (
+          <div className="col-span-2 sm:col-span-2">
+            <label
+              htmlFor="cert-theme-select"
+              className="block text-[10px] font-semibold text-slate-600 mb-0.5"
+            >
+              Estilo da Etapa
+            </label>
+            <select
+              id="cert-theme-select"
+              value={activeCertificateTheme}
+              onChange={(e) =>
+                onUpdateStageCertificateTheme(
+                  themeTargetStage.id,
+                  e.target.value as StageCertificateTheme
+                )
+              }
+              className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+            >
+              <option value="dark_gold">Luxo Preto &amp; Dourado</option>
+              <option value="flag">
+                {customSealTemplateUrl ? 'Bandeira Oficial' : 'Clássico Pergaminho'}
+              </option>
+            </select>
+          </div>
+        )}
+
+        {canEditLogo && onUpdateCertificateLogo && (
           <div className="col-span-2 sm:col-span-3 flex items-center gap-1.5">
             <input
               ref={logoInputRef}
@@ -519,34 +692,22 @@ export function CertificateGeneratorCard({
             <button
               type="button"
               onClick={() => logoInputRef.current?.click()}
+              title="Trocar logomarca nos certificados e relatórios"
               className="flex-1 min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-              <span>{eventLogoDataUrl ? 'Trocar Logo' : 'Logo Evento'}</span>
+              <span>Trocar Logo</span>
             </button>
 
-            {eventLogoDataUrl ? (
+            {certificateLogoDataUrl !== undefined && (
               <button
                 type="button"
                 onClick={() => {
-                  onUpdateEventLogo(undefined);
+                  onUpdateCertificateLogo(undefined);
                   setLogoError(null);
                 }}
-                aria-label="Remover logomarca do evento"
-                title="Remover logomarca"
-                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-red-600 bg-white border border-slate-200 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdateEventLogo(DEFAULT_EVENT_LOGO_URL);
-                  setLogoError(null);
-                }}
-                aria-label="Restaurar logotipo padrão AOPE"
-                title="Usar logotipo padrão AOPE"
+                aria-label="Restaurar logomarca padrão nos certificados e relatórios"
+                title="Restaurar logomarca padrão nos certificados e relatórios"
                 className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-emerald-700 bg-white border border-slate-200 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -575,7 +736,360 @@ export function CertificateGeneratorCard({
         </div>
       ) : (
         <div className="space-y-3">
-          {customSealTemplateUrl ? (
+          {isDarkGoldTheme ? (
+            <div
+              ref={customTemplateContainerRef}
+              className="relative w-full aspect-[1200/896] rounded-2xl overflow-hidden border border-[#c8a03f] shadow-md bg-[#11161d]"
+            >
+              <div
+                style={{
+                  width: 1200,
+                  height: 896,
+                  transform: `scale(${customPreviewScale})`,
+                  transformOrigin: 'top left',
+                  fontFamily: 'Tahoma, Verdana, Geneva, sans-serif',
+                }}
+                className="relative select-none text-center"
+              >
+                <img
+                  src={darkGoldBackdropUrl}
+                  alt={`Certificado luxo preto e dourado ${modality ?? ''}`}
+                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                />
+
+                {goldWatermarkUrl && (
+                  <div
+                    style={{ left: 320, top: 224, width: 560, height: 580 }}
+                    className="absolute flex items-center justify-center pointer-events-none"
+                  >
+                    <img
+                      src={goldWatermarkUrl}
+                      alt=""
+                      aria-hidden="true"
+                      style={{ opacity: 0.36 }}
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
+                )}
+
+                {darkGoldCustomLogoUrl ? (
+                  <div
+                    style={{ left: 370, top: 46, width: 460, height: 140 }}
+                    className="absolute flex items-center justify-center bg-transparent overflow-hidden pointer-events-none"
+                  >
+                    <img
+                      src={darkGoldCustomLogoUrl}
+                      alt="Logomarca do certificado"
+                      className="max-w-full max-h-full object-contain bg-transparent"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    style={{ left: 455, top: 48, width: 290, height: 132 }}
+                    className="absolute flex items-center justify-center bg-transparent overflow-hidden pointer-events-none"
+                  >
+                    <img
+                      src={goldAopeCrestUrl}
+                      alt="Brasão AOPE"
+                      className="max-w-full max-h-full object-contain bg-transparent"
+                    />
+                  </div>
+                )}
+
+                <p
+                  style={{ top: 199, fontSize: '14.5px' }}
+                  className="absolute inset-x-0 px-[120px] font-bold uppercase text-[#f1dd9e] leading-none truncate"
+                >
+                  {championshipName} · Temporada {seasonYear}
+                </p>
+
+                <h3
+                  style={{
+                    top: 221,
+                    fontSize: '35px',
+                    backgroundImage:
+                      'linear-gradient(180deg, #faeaad 0%, #e2b959 55%, #c08e2c 100%)',
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    filter: 'drop-shadow(0 2px 3px rgba(0, 0, 0, 0.72))',
+                  }}
+                  className="absolute inset-x-0 font-bold leading-none"
+                >
+                  CERTIFICADO DE PARTICIPAÇÃO
+                </h3>
+
+                <p
+                  style={{ top: 289, fontSize: '17.5px' }}
+                  className="absolute inset-x-0 italic font-medium text-[#e2e8f0] leading-none"
+                >
+                  Certificamos oficialmente que a ave competidora
+                </p>
+
+                <p
+                  style={{
+                    top: 352 - Math.round(customBirdFontPx * 0.8),
+                    fontSize: `${customBirdFontPx}px`,
+                    textShadow: '0 1.5px 4px rgba(0, 0, 0, 0.65)',
+                  }}
+                  className="absolute inset-x-0 px-[120px] font-bold text-[#f4d57f] leading-none truncate"
+                >
+                  {activeRecord.bird.name}
+                </p>
+
+                <p
+                  style={{ top: 369, fontSize: '17.5px' }}
+                  className="absolute inset-x-0 px-[140px] font-bold text-[#f8fafc] leading-none truncate"
+                >
+                  Proprietário: {activeRecord.bird.ownerName}
+                </p>
+
+                <p
+                  style={{ top: 405, fontSize: '16.5px', lineHeight: '21px' }}
+                  className="absolute left-[150px] w-[900px] italic text-[#e2e8f0]"
+                >
+                  participou da Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')}{' '}
+                  {activeRecord.stage.name}.
+                </p>
+
+                {/* Dark Frosted Glass Metrics Card with Gold Border & Corner Filigree */}
+                <div
+                  style={{
+                    left: 114,
+                    top: 456,
+                    width: 972,
+                    height: 162,
+                    borderRadius: 14,
+                    border: '1.5px solid rgba(218, 179, 82, 0.88)',
+                    background:
+                      'linear-gradient(135deg, rgba(15, 20, 27, 0.86) 0%, rgba(24, 31, 41, 0.80) 50%, rgba(13, 17, 23, 0.88) 100%)',
+                    boxShadow: '0 8px 18px rgba(0, 0, 0, 0.6)',
+                  }}
+                  className="absolute pointer-events-none"
+                >
+                  <div
+                    style={{
+                      inset: 4,
+                      borderRadius: 11,
+                      border: '0.75px solid rgba(235, 204, 118, 0.28)',
+                    }}
+                    className="absolute"
+                  />
+                  <div
+                    style={{
+                      left: 46,
+                      right: 46,
+                      top: 74,
+                      height: 1,
+                      backgroundColor: 'rgba(218, 179, 82, 0.32)',
+                    }}
+                    className="absolute"
+                  />
+                  <img
+                    src={darkGoldCornerUrl}
+                    alt=""
+                    aria-hidden="true"
+                    style={{ left: 7, top: 7, width: 46, height: 46 }}
+                    className="absolute"
+                  />
+                  <img
+                    src={darkGoldCornerUrl}
+                    alt=""
+                    aria-hidden="true"
+                    style={{
+                      right: 7,
+                      top: 7,
+                      width: 46,
+                      height: 46,
+                      transform: 'scaleX(-1)',
+                    }}
+                    className="absolute"
+                  />
+                  <img
+                    src={darkGoldCornerUrl}
+                    alt=""
+                    aria-hidden="true"
+                    style={{
+                      left: 7,
+                      bottom: 7,
+                      width: 46,
+                      height: 46,
+                      transform: 'scaleY(-1)',
+                    }}
+                    className="absolute"
+                  />
+                  <img
+                    src={darkGoldCornerUrl}
+                    alt=""
+                    aria-hidden="true"
+                    style={{
+                      right: 7,
+                      bottom: 7,
+                      width: 46,
+                      height: 46,
+                      transform: 'scale(-1, -1)',
+                    }}
+                    className="absolute"
+                  />
+                </div>
+
+                <p
+                  style={{ top: 474, fontSize: '16.5px' }}
+                  className="absolute left-[114px] w-[972px] font-bold text-white leading-none"
+                >
+                  Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')} (
+                  {formatDatePtBr(activeRecord.stage.date)})
+                  {activeRecord.stakeNumber
+                    ? ` · Estaca ${activeRecord.stakeNumber}`
+                    : ''}
+                </p>
+
+                {singleLineStageAddress && (
+                  <p
+                    ref={addressRef}
+                    style={{ top: 500, fontSize: `${addressFontPx}px` }}
+                    className="absolute left-[162px] w-[876px] text-[#cbd5e1] whitespace-nowrap overflow-hidden leading-none"
+                  >
+                    {singleLineStageAddress}
+                  </p>
+                )}
+
+                <div
+                  style={{ top: 549, left: 114, width: 972 }}
+                  className="absolute grid grid-cols-4 text-center"
+                >
+                  <div>
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#d9be7a] leading-none"
+                    >
+                      COLOCAÇÃO
+                    </p>
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-[#f3d47f] leading-none"
+                    >
+                      {activeRecord.position}º Lugar
+                    </p>
+                  </div>
+                  <div>
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#d9be7a] leading-none"
+                    >
+                      PONTUAÇÃO
+                    </p>
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-[#f3d47f] leading-none"
+                    >
+                      {activeRecord.points} pts
+                    </p>
+                  </div>
+                  <div>
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#d9be7a] leading-none"
+                    >
+                      {isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN'}
+                    </p>
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-white leading-none"
+                    >
+                      {formatScoreValue(activeRecord.part1Songs, modality)}
+                    </p>
+                  </div>
+                  <div>
+                    <p
+                      style={{ fontSize: '12px' }}
+                      className="font-semibold uppercase text-[#d9be7a] leading-none"
+                    >
+                      {isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN'}
+                    </p>
+                    <p
+                      style={{ fontSize: '25px', marginTop: '12px' }}
+                      className="font-bold text-white leading-none"
+                    >
+                      {formatScoreValue(activeRecord.part2Songs, modality)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bottom White Signature & Official Footer */}
+                <div
+                  style={{ left: 505, top: 730, width: 190, height: 76 }}
+                  className="absolute flex items-end justify-center"
+                >
+                  {whiteSignatureUrl && (
+                    <img
+                      src={whiteSignatureUrl}
+                      alt="Assinatura Presidente AOPE"
+                      className="pointer-events-none select-none max-w-full max-h-full object-contain"
+                    />
+                  )}
+                </div>
+
+                <p
+                  style={{ top: 816, fontSize: '15.5px' }}
+                  className="absolute inset-x-0 font-bold text-[#f8fafc] leading-none"
+                >
+                  Presidente AOPE
+                </p>
+
+                <p
+                  style={{ top: 839, fontSize: '11.5px' }}
+                  className="absolute inset-x-0 text-[#cbd5e1] leading-none"
+                >
+                  Emitido em {previewIssuedAtText} · Canto &amp; Fibra · Documento Oficial
+                </p>
+
+                {/* Bottom-Right Gold Rosette Seal with Black Ribbons */}
+                <img
+                  src={darkGoldSealUrl}
+                  alt=""
+                  aria-hidden="true"
+                  style={{ left: 953.5, top: 640.16, width: 154, height: 175.56 }}
+                  className="absolute pointer-events-none select-none"
+                />
+                <div
+                  style={{
+                    left: 1030.5,
+                    top: 711,
+                    color: '#7c500f',
+                    textShadow: '0 1.2px 0 rgba(255, 243, 184, 0.58)',
+                  }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center pointer-events-none"
+                >
+                  <div className="inline-flex items-start justify-center font-bold leading-none">
+                    <span
+                      style={{
+                        fontSize:
+                          String(activeRecord.position).length >= 2 ? '23px' : '26px',
+                      }}
+                    >
+                      {activeRecord.position}
+                    </span>
+                    <span
+                      style={{
+                        fontSize:
+                          String(activeRecord.position).length >= 2 ? '14px' : '15.5px',
+                        marginLeft: '1.5px',
+                        marginTop: '1px',
+                      }}
+                    >
+                      º
+                    </span>
+                  </div>
+                  <span
+                    style={{ fontSize: '13.5px', marginTop: '4px' }}
+                    className="font-bold leading-none tracking-tight"
+                  >
+                    LUGAR
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : customSealTemplateUrl ? (
             <div
               ref={customTemplateContainerRef}
               className="relative w-full aspect-[1200/896] rounded-2xl overflow-hidden border border-[#b8860b] shadow-sm bg-[#fdfaf2]"
@@ -591,11 +1105,33 @@ export function CertificateGeneratorCard({
                 className="relative select-none text-center"
               >
                 <img
-                  src={customSealTemplateUrl}
+                  src={
+                    certificateLogoDataUrl
+                      ? (cleanedCustomTemplateUrl ?? customSealTemplateUrl)
+                      : customSealTemplateUrl
+                  }
                   alt={`Certificado oficial ${modality ?? ''}`}
                   style={{ opacity: 0.84 }}
                   className="absolute inset-0 w-full h-full object-cover pointer-events-none"
                 />
+
+                {certificateLogoDataUrl && (
+                  <div
+                    style={{
+                      left: 330,
+                      top: 28,
+                      width: 540,
+                      height: 162,
+                    }}
+                    className="absolute flex items-center justify-center bg-transparent pointer-events-none"
+                  >
+                    <img
+                      src={preparedLogoUrl ?? certificateLogoDataUrl}
+                      alt="Logomarca do certificado"
+                      className="max-w-full max-h-full object-contain bg-transparent"
+                    />
+                  </div>
+                )}
 
                 {/* Soft ivory wash behind central text area for crisp legibility */}
                 <div
@@ -880,22 +1416,22 @@ export function CertificateGeneratorCard({
               <div className="relative z-10 border border-[#d4af37] rounded-xl px-4 pt-6 pb-3 sm:px-10 sm:pt-7 sm:pb-4 text-center space-y-2.5">
                 {/* Top-Center Event Logo */}
                 <div className="flex justify-center">
-                  {eventLogoDataUrl ? (
-                    <div className="h-20 sm:h-28 flex items-center justify-center bg-transparent">
+                  {effectiveCertificateLogoUrl ? (
+                    <div className="h-28 sm:h-36 flex items-center justify-center bg-transparent">
                       <img
-                        src={eventLogoDataUrl}
-                        alt="Logomarca do evento"
-                        className="max-h-full max-w-[260px] object-contain bg-transparent"
+                        src={preparedLogoUrl ?? effectiveCertificateLogoUrl}
+                        alt="Logomarca do certificado"
+                        className="max-h-full max-w-[380px] object-contain bg-transparent"
                       />
                     </div>
-                  ) : !readOnly ? (
+                  ) : canEditLogo ? (
                     <button
                       type="button"
                       onClick={() => logoInputRef.current?.click()}
-                      className="h-20 sm:h-28 px-6 border border-dashed border-[#c59b27]/60 bg-transparent hover:bg-[#fdfaf2]/50 rounded-xl inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 transition-colors cursor-pointer"
+                      className="h-28 sm:h-36 px-8 border border-dashed border-[#c59b27]/60 bg-transparent hover:bg-[#fdfaf2]/50 rounded-xl inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 transition-colors cursor-pointer"
                     >
                       <Upload className="w-4 h-4" />
-                      <span>Logomarca do Evento</span>
+                      <span>Logomarca do Certificado</span>
                     </button>
                   ) : null}
                 </div>

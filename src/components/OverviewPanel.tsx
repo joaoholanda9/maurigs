@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  loadImageElement,
+  prepareTransparentLogoCanvas,
+} from '../utils/reportCanvasHelpers';
+import {
   BIRD_MODALITIES,
   type BirdModality,
   type Championship,
@@ -25,6 +29,7 @@ import {
   type MultiChampionshipState,
   type StageReminderConfig,
 } from '../types/championship';
+import { getModalityTheme } from '../utils/modalityTheme';
 import {
   computeGeneralRanking,
   formatDatePtBr,
@@ -59,6 +64,7 @@ interface OverviewPanelProps {
 }
 
 const NOTIFIED_KEY = 'canto_anilha_notified_stage_v1';
+const AOPE_PANEL_LOGO_URL = '/assets/aistudio/Logo.Cert_c1e8df76.png';
 
 function parseLocalDateOnly(isoDate: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
@@ -102,6 +108,42 @@ export function OverviewPanel({
   const isClosed = championship.status === 'Encerrado';
   const canDeleteChampionship = multiState.championships.length > 1;
   const isTimeModality = isTimeScoredModality(championship.modality);
+  const isAopeColeiroChampionship = useMemo(() => {
+    if (championship.modality !== 'Coleiro') return false;
+    const normalized = state.championshipName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    return normalized.includes('pernambucano') && normalized.includes('aope');
+  }, [championship.modality, state.championshipName]);
+  const panelLogoUrl = isAopeColeiroChampionship
+    ? AOPE_PANEL_LOGO_URL
+    : state.eventLogoDataUrl;
+  const [preparedPanelLogoUrl, setPreparedPanelLogoUrl] = useState<string | undefined>(
+    panelLogoUrl
+  );
+
+  useEffect(() => {
+    if (!panelLogoUrl) {
+      setPreparedPanelLogoUrl(undefined);
+      return;
+    }
+    setPreparedPanelLogoUrl(panelLogoUrl);
+    if (!isAopeColeiroChampionship) return;
+    let active = true;
+    void loadImageElement(panelLogoUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const prepared = prepareTransparentLogoCanvas(img);
+        setPreparedPanelLogoUrl(prepared.toDataURL('image/png'));
+      } catch {
+        setPreparedPanelLogoUrl(panelLogoUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAopeColeiroChampionship, panelLogoUrl]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDeleteChampOpen, setConfirmDeleteChampOpen] = useState(false);
@@ -489,24 +531,30 @@ export function OverviewPanel({
       <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 max-w-2xl">
-            {state.eventLogoDataUrl && (
+            {panelLogoUrl && (
               <img
-                src={state.eventLogoDataUrl}
+                src={preparedPanelLogoUrl ?? panelLogoUrl}
                 alt={`Logotipo ${state.championshipName}`}
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                className={
+                  isAopeColeiroChampionship
+                    ? 'w-16 h-11 sm:w-20 sm:h-12 rounded-xl object-contain bg-white border border-slate-200 px-1.5 py-1 shrink-0'
+                    : 'w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0'
+                }
               />
             )}
             <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                <p className="font-semibold uppercase tracking-wide text-emerald-800 truncate">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold ${getModalityTheme(championship.modality).badgeClass}`}
+                >
+                  {championship.modality}
+                </span>
+                <p className="font-semibold uppercase tracking-wide text-slate-700 truncate">
                   {state.championshipName}
                 </p>
-                <span className="font-semibold text-emerald-900">
-                  · {championship.modality}
-                </span>
                 <span
                   className={`font-semibold ${
-                    isClosed ? 'text-slate-600' : 'text-sky-800'
+                    isClosed ? 'text-red-700' : 'text-sky-800'
                   }`}
                 >
                   · {championship.status}
@@ -1314,7 +1362,9 @@ export function OverviewPanel({
                 }}
                 className="w-full min-h-[36px] px-2.5 py-1 text-xs sm:text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700 disabled:opacity-60 cursor-pointer"
               >
-                {BIRD_MODALITIES.map((mod) => (
+                {BIRD_MODALITIES.filter(
+                  (mod) => mod !== 'Papa-Capim' || mod === modalityDraft
+                ).map((mod) => (
                   <option key={mod} value={mod}>
                     {mod}
                   </option>

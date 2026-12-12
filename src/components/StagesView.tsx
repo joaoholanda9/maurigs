@@ -14,7 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { Bird, Stage, StageEntry } from '../types/championship';
+import type { Bird, BirdModality, Stage, StageEntry } from '../types/championship';
+import { CLOSED_STAGE_BADGE_CLASS, getModalityTheme } from '../utils/modalityTheme';
 import {
   compareStakeNumbers,
   formatDatePtBr,
@@ -25,6 +26,7 @@ import { StakeNumberInput } from './StakeNumberInput';
 interface StagesViewProps {
   championshipName: string;
   seasonYear: number;
+  modality?: BirdModality;
   plannedStages: number;
   readOnly?: boolean;
   stages: Stage[];
@@ -58,6 +60,7 @@ interface StagesViewProps {
 export function StagesView({
   championshipName,
   seasonYear,
+  modality,
   plannedStages,
   readOnly = false,
   stages,
@@ -269,9 +272,18 @@ export function StagesView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
-            {championshipName} · Temporada {seasonYear}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {modality && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold ${getModalityTheme(modality).badgeClass}`}
+              >
+                {modality}
+              </span>
+            )}
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 truncate">
+              {championshipName} · Temporada {seasonYear}
+            </p>
+          </div>
           <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
             Etapas do Campeonato
           </h1>
@@ -342,7 +354,9 @@ export function StagesView({
                           Etapa {String(stage.stageNumber).padStart(2, '0')}
                         </span>
                         {isStageClosed && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300">
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${CLOSED_STAGE_BADGE_CLASS}`}
+                          >
                             <Lock className="w-2.5 h-2.5" />
                             Encerrada
                           </span>

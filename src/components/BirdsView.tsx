@@ -1,5 +1,7 @@
 import {
   AlertTriangle,
+  Check,
+  Database,
   FileText,
   ImageDown,
   Lock,
@@ -30,6 +32,7 @@ import {
   isTimeScoredModality,
   normalizeBirdName,
 } from '../utils/scoring';
+import { getModalityTheme } from '../utils/modalityTheme';
 import { MemberFilterControl } from './MemberFilterControl';
 
 interface BirdsViewProps {
@@ -45,11 +48,17 @@ interface BirdsViewProps {
   stages: Stage[];
   entries: StageEntry[];
   eventLogoDataUrl?: string;
+  missingModalityBirdsCount?: number;
   onAddBird: (input: {
     name: string;
     ownerName: string;
     isMember: boolean;
   }) => { ok: boolean; error?: string };
+  onImportMissingModalityBirds?: () => {
+    ok: boolean;
+    addedCount: number;
+    error?: string;
+  };
   onUpdateBird: (
     id: string,
     input: {
@@ -91,7 +100,9 @@ export function BirdsView({
   stages,
   entries,
   eventLogoDataUrl,
+  missingModalityBirdsCount = 0,
   onAddBird,
+  onImportMissingModalityBirds,
   onUpdateBird,
   onDeleteBird,
 }: BirdsViewProps) {
@@ -105,6 +116,7 @@ export function BirdsView({
     null
   );
   const [exportStatsError, setExportStatsError] = useState<string | null>(null);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
 
   // Form state
   const [name, setName] = useState('');
@@ -115,6 +127,16 @@ export function BirdsView({
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
 
   const isTimeModality = isTimeScoredModality(modality);
+
+  const handleImportDatabaseBirds = () => {
+    if (!onImportMissingModalityBirds || readOnly) return;
+    const res = onImportMissingModalityBirds();
+    if (res.ok && res.addedCount > 0) {
+      setImportFeedback(
+        `${res.addedCount} ${res.addedCount === 1 ? 'ave importada' : 'aves importadas'} da base de ${modality ?? 'modalidade'}.`
+      );
+    }
+  };
 
   const duplicateNameKeys = useMemo(
     () => getDuplicateBirdNameKeys(birds),
@@ -426,9 +448,18 @@ export function BirdsView({
       {/* Compact Page Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 truncate">
-            {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {modality && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${getModalityTheme(modality).badgeClass}`}
+              >
+                {modality}
+              </span>
+            )}
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 truncate">
+              {championshipName} · Temporada {seasonYear}
+            </p>
+          </div>
           <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
             Aves e Competidores
           </h1>
@@ -470,6 +501,57 @@ export function BirdsView({
         />
       </div>
 
+      {importFeedback && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 px-3 py-2 bg-emerald-50 border border-emerald-300 rounded-xl text-xs font-medium text-emerald-950"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span>{importFeedback}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setImportFeedback(null)}
+            aria-label="Fechar aviso"
+            className="text-emerald-800 hover:text-emerald-950 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {!readOnly && missingModalityBirdsCount > 0 && onImportMissingModalityBirds && (
+        <div
+          role="region"
+          aria-label="Importar base de aves da modalidade"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-950"
+        >
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <Database className="w-4 h-4 text-sky-700 shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              Há{' '}
+              <strong className="font-mono tabular-nums">{missingModalityBirdsCount}</strong>{' '}
+              {missingModalityBirdsCount === 1
+                ? 'ave cadastrada na base'
+                : 'aves cadastradas na base'}{' '}
+              de <strong>{modality ?? 'modalidade'}</strong> que ainda não está neste torneio.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleImportDatabaseBirds}
+            className="self-start sm:self-auto min-h-[32px] px-3 py-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span>
+              Importar {missingModalityBirdsCount}{' '}
+              {missingModalityBirdsCount === 1 ? 'ave' : 'aves'} da base
+            </span>
+          </button>
+        </div>
+      )}
+
       {duplicateNameKeys.size > 0 && (
         <div
           role="status"
@@ -508,14 +590,29 @@ export function BirdsView({
               : 'Cadastre os competidores informando o nome da ave, o proprietário e se é sócio da instituição.'}
           </p>
           {!readOnly && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="mt-3.5 min-h-[38px] px-4 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Cadastrar Primeira Ave</span>
-            </button>
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+              {missingModalityBirdsCount > 0 && onImportMissingModalityBirds && (
+                <button
+                  type="button"
+                  onClick={handleImportDatabaseBirds}
+                  className="min-h-[38px] px-4 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-xl transition-colors cursor-pointer"
+                >
+                  <Database className="w-4 h-4" />
+                  <span>
+                    Importar Base ({missingModalityBirdsCount}{' '}
+                    {missingModalityBirdsCount === 1 ? 'ave' : 'aves'})
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="min-h-[38px] px-4 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Cadastrar Primeira Ave</span>
+              </button>
+            </div>
           )}
         </div>
       ) : filteredBirds.length === 0 ? (

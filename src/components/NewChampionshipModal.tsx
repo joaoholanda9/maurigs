@@ -5,10 +5,12 @@ import {
   type BirdModality,
   type ModalityRules,
 } from '../types/championship';
+import { getModalityTheme } from '../utils/modalityTheme';
 import { getDefaultModalityRules } from '../utils/scoring';
 
 interface NewChampionshipModalProps {
   isOpen: boolean;
+  modalityBirdCounts?: Partial<Record<BirdModality, number>>;
   onClose: () => void;
   onCreate: (input: {
     name: string;
@@ -16,11 +18,13 @@ interface NewChampionshipModalProps {
     seasonYear: number;
     plannedStages: number;
     rules: ModalityRules;
+    importExistingBirds: boolean;
   }) => { ok: boolean; error?: string };
 }
 
 export function NewChampionshipModal({
   isOpen,
+  modalityBirdCounts,
   onClose,
   onCreate,
 }: NewChampionshipModalProps) {
@@ -33,6 +37,7 @@ export function NewChampionshipModal({
   const [rules, setRules] = useState<ModalityRules>(() =>
     getDefaultModalityRules('Coleiro')
   );
+  const [importExistingBirds, setImportExistingBirds] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,11 +49,14 @@ export function NewChampionshipModal({
       setNameTouched(false);
       setPlannedStages(26);
       setRules(getDefaultModalityRules('Coleiro'));
+      setImportExistingBirds(true);
       setError(null);
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const selectedModalityBirdCount = modalityBirdCounts?.[modality] ?? 0;
 
   const handleModalityChange = (nextModality: BirdModality) => {
     setModality(nextModality);
@@ -74,6 +82,7 @@ export function NewChampionshipModal({
       seasonYear,
       plannedStages,
       rules,
+      importExistingBirds,
     });
     if (!res.ok) {
       setError(res.error ?? 'Não foi possível criar o campeonato.');
@@ -133,22 +142,59 @@ export function NewChampionshipModal({
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {BIRD_MODALITIES.filter((mod) => mod !== 'Papa-Capim').map((mod) => {
                 const selected = modality === mod;
+                const theme = getModalityTheme(mod);
+                const count = modalityBirdCounts?.[mod] ?? 0;
                 return (
                   <button
                     key={mod}
                     type="button"
                     onClick={() => handleModalityChange(mod)}
-                    className={`min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-xl border text-left transition-colors cursor-pointer ${
+                    className={`min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-1.5 ${
                       selected
-                        ? 'bg-emerald-50 border-emerald-600 text-emerald-950 ring-1 ring-emerald-600'
+                        ? theme.buttonSelectedClass
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    {mod}
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${theme.dotClass}`}
+                      />
+                      <span className="truncate">{mod}</span>
+                    </span>
+                    {count > 0 && (
+                      <span className="font-mono tabular-nums text-[10px] font-semibold opacity-75 shrink-0">
+                        {count}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
+
+            {selectedModalityBirdCount > 0 ? (
+              <label className="mt-2 flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={importExistingBirds}
+                  onChange={(e) => setImportExistingBirds(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-emerald-700 rounded cursor-pointer shrink-0"
+                />
+                <span className="min-w-0 text-[11px] leading-snug text-emerald-950">
+                  <strong className="block font-semibold">
+                    Usar base já cadastrada de {modality} ({selectedModalityBirdCount}{' '}
+                    {selectedModalityBirdCount === 1 ? 'ave' : 'aves'})
+                  </strong>
+                  <span className="text-emerald-900/80">
+                    Todas as aves já cadastradas nessa modalidade serão carregadas no novo torneio; você só precisará cadastrar as novas aves não inscritas.
+                  </span>
+                </span>
+              </label>
+            ) : (
+              <p className="mt-2 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                Nenhuma ave cadastrada na base de <strong>{modality}</strong> ainda. As aves cadastradas neste torneio ficarão salvas na base da modalidade para os próximos torneios.
+              </p>
+            )}
           </div>
 
           {/* Name */}

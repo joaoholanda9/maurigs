@@ -6,8 +6,8 @@ import {
   drawTwoLineHeaderText,
   type HighlightSegment,
   loadImageElement,
+  prepareTransparentLogoCanvas,
   splitHighlightedTokens,
-  trimTransparentImageCanvas,
 } from './reportCanvasHelpers';
 
 const COLEIRO_HEADER_REF_URL = '/assets/aistudio/23.Etapa.08.11.26..._93aa1413.png';
@@ -632,15 +632,9 @@ export async function renderColeiroPosterPng({
       loadedCustomLogo.naturalWidth > 0 &&
       loadedCustomLogo.naturalHeight > 0
     ) {
-      const logoSource = trimTransparentImageCanvas(loadedCustomLogo);
-      const srcW =
-        logoSource instanceof HTMLCanvasElement
-          ? logoSource.width
-          : logoSource.naturalWidth;
-      const srcH =
-        logoSource instanceof HTMLCanvasElement
-          ? logoSource.height
-          : logoSource.naturalHeight;
+      const logoSource = prepareTransparentLogoCanvas(loadedCustomLogo);
+      const srcW = logoSource.width;
+      const srcH = logoSource.height;
       const scaleImg = Math.min(logoBoxW / srcW, logoBoxH / srcH);
       const drawW = srcW * scaleImg;
       const drawH = srcH * scaleImg;

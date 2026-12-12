@@ -11,8 +11,8 @@ import {
   type HighlightSegment,
   loadImageElement,
   loadWhitePresidentSignatureCanvas,
+  prepareTransparentLogoCanvas,
   splitHighlightedTokens,
-  trimTransparentImageCanvas,
 } from './reportCanvasHelpers';
 
 export interface ExcelExportOptions {
@@ -717,15 +717,9 @@ export async function exportReportToPng({
       loadedCustomLogo.naturalWidth > 0 &&
       loadedCustomLogo.naturalHeight > 0
     ) {
-      const logoSource = trimTransparentImageCanvas(loadedCustomLogo);
-      const srcW =
-        logoSource instanceof HTMLCanvasElement
-          ? logoSource.width
-          : logoSource.naturalWidth;
-      const srcH =
-        logoSource instanceof HTMLCanvasElement
-          ? logoSource.height
-          : logoSource.naturalHeight;
+      const logoSource = prepareTransparentLogoCanvas(loadedCustomLogo);
+      const srcW = logoSource.width;
+      const srcH = logoSource.height;
       const scaleImg = Math.min(logoBoxW / srcW, logoBoxH / srcH);
       const drawW = srcW * scaleImg;
       const drawH = srcH * scaleImg;

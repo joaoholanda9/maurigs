@@ -3,6 +3,7 @@ import type { BirdModality } from '../types/championship';
 import {
   CANARIO_WATERMARK_URL,
   loadEnhancedWatermarkCanvas,
+  prepareTransparentLogoCanvas,
 } from './reportCanvasHelpers';
 import {
   formatAverageScoreValue,
@@ -122,17 +123,17 @@ function loadImageElement(src: string): Promise<HTMLImageElement | null> {
 }
 
 function imageToPngDataUrl(
-  img: HTMLImageElement,
+  img: HTMLImageElement | HTMLCanvasElement,
   targetLongSide = 480
 ): string | null {
   try {
-    const scale = Math.max(
-      1,
-      targetLongSide / Math.max(img.naturalWidth, img.naturalHeight)
-    );
+    const srcW = img instanceof HTMLCanvasElement ? img.width : img.naturalWidth;
+    const srcH = img instanceof HTMLCanvasElement ? img.height : img.naturalHeight;
+    if (!srcW || !srcH) return null;
+    const scale = Math.max(1, targetLongSide / Math.max(srcW, srcH));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.width = Math.round(srcW * scale);
+    canvas.height = Math.round(srcH * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -204,16 +205,17 @@ export async function exportBirdStatsToPng(
     // Header (Optional Logo + Bird Identity)
     let textStartX = paddingX;
     if (loadedLogo && loadedLogo.naturalWidth > 0 && loadedLogo.naturalHeight > 0) {
+      const preparedLogo = prepareTransparentLogoCanvas(loadedLogo);
       const boxW = 92;
       const boxH = 74;
       const logoScale = Math.min(
-        boxW / loadedLogo.naturalWidth,
-        boxH / loadedLogo.naturalHeight
+        boxW / preparedLogo.width,
+        boxH / preparedLogo.height
       );
-      const drawW = loadedLogo.naturalWidth * logoScale;
-      const drawH = loadedLogo.naturalHeight * logoScale;
+      const drawW = preparedLogo.width * logoScale;
+      const drawH = preparedLogo.height * logoScale;
       ctx.drawImage(
-        loadedLogo,
+        preparedLogo,
         paddingX + (boxW - drawW) / 2,
         y + (boxH - drawH) / 2 + 6,
         drawW,
@@ -578,9 +580,13 @@ export async function exportBirdStatsToPdf(
       ? loadEnhancedWatermarkCanvas(CANARIO_WATERMARK_URL, [234, 179, 8], 0.54)
       : Promise.resolve(null),
   ]);
-  const pdfLogoDataUrl =
+  const preparedPdfLogo =
     loadedLogo && loadedLogo.naturalWidth > 0 && loadedLogo.naturalHeight > 0
-      ? imageToPngDataUrl(loadedLogo, 480)
+      ? prepareTransparentLogoCanvas(loadedLogo)
+      : null;
+  const pdfLogoDataUrl =
+    preparedPdfLogo && preparedPdfLogo.width > 0 && preparedPdfLogo.height > 0
+      ? imageToPngDataUrl(preparedPdfLogo, 480)
       : null;
   let canarioWatermarkPdfDataUrl: string | null = null;
   if (canarioWatermark) {
@@ -634,18 +640,18 @@ export async function exportBirdStatsToPdf(
   let textStartX = marginX;
   if (
     pdfLogoDataUrl &&
-    loadedLogo &&
-    loadedLogo.naturalWidth > 0 &&
-    loadedLogo.naturalHeight > 0
+    preparedPdfLogo &&
+    preparedPdfLogo.width > 0 &&
+    preparedPdfLogo.height > 0
   ) {
     const boxW = 22;
     const boxH = 18;
     const scale = Math.min(
-      boxW / loadedLogo.naturalWidth,
-      boxH / loadedLogo.naturalHeight
+      boxW / preparedPdfLogo.width,
+      boxH / preparedPdfLogo.height
     );
-    const drawW = loadedLogo.naturalWidth * scale;
-    const drawH = loadedLogo.naturalHeight * scale;
+    const drawW = preparedPdfLogo.width * scale;
+    const drawH = preparedPdfLogo.height * scale;
     doc.addImage(
       pdfLogoDataUrl,
       'PNG',

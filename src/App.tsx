@@ -184,6 +184,7 @@ export default function App() {
           <StagesView
             championshipName={store.state.championshipName}
             seasonYear={store.state.seasonYear}
+            modality={activeChamp.modality}
             plannedStages={activeChamp.plannedStages}
             readOnly={isReadOnly}
             stages={store.state.stages}
@@ -221,8 +222,12 @@ export default function App() {
             birds={store.state.birds}
             stages={store.state.stages}
             entries={store.state.entries}
-            eventLogoDataUrl={store.state.eventLogoDataUrl}
+            eventLogoDataUrl={
+              store.state.certificateLogoDataUrl ?? store.state.eventLogoDataUrl
+            }
+            missingModalityBirdsCount={store.missingModalityBirdsCount}
             onAddBird={store.addBird}
+            onImportMissingModalityBirds={store.importMissingModalityBirds}
             onUpdateBird={store.updateBird}
             onDeleteBird={store.deleteBird}
           />
@@ -240,7 +245,9 @@ export default function App() {
             birds={store.state.birds}
             entries={store.state.entries}
             eventLogoDataUrl={store.state.eventLogoDataUrl}
-            onUpdateEventLogo={store.updateEventLogo}
+            certificateLogoDataUrl={store.state.certificateLogoDataUrl}
+            onUpdateCertificateLogo={store.updateCertificateLogo}
+            onUpdateStageCertificateTheme={store.updateStageCertificateTheme}
             onOpenStageTournament={handleOpenStageTournament}
           />
         )}
@@ -252,6 +259,12 @@ export default function App() {
             onReopenStage={(stageId, championshipId) =>
               store.reopenStage(stageId, championshipId)
             }
+            onUpdateCertificateLogo={(logo, championshipId) =>
+              store.updateCertificateLogo(logo, championshipId)
+            }
+            onUpdateStageCertificateTheme={(stageId, theme, championshipId) =>
+              store.updateStageCertificateTheme(stageId, theme, championshipId)
+            }
             onClearPreselection={() => setHistoryFocusKey(null)}
           />
         )}
@@ -261,6 +274,7 @@ export default function App() {
 
       <NewChampionshipModal
         isOpen={newChampionshipModalOpen}
+        modalityBirdCounts={store.modalityBirdCounts}
         onClose={() => setNewChampionshipModalOpen(false)}
         onCreate={(input) => {
           const res = store.createChampionship(input);

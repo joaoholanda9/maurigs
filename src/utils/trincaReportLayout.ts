@@ -6,8 +6,8 @@ import {
   drawTwoLineHeaderText,
   type HighlightSegment,
   loadImageElement,
+  prepareTransparentLogoCanvas,
   splitHighlightedTokens,
-  trimTransparentImageCanvas,
 } from './reportCanvasHelpers';
 
 const TRINCA_REF_URL = '/assets/aistudio/Trinca.AOPE_ec3d4f6a.jpeg';
@@ -262,15 +262,9 @@ export async function renderTrincaPosterPng({
       loadedCustomLogo.naturalWidth > 0 &&
       loadedCustomLogo.naturalHeight > 0
     ) {
-      const logoSource = trimTransparentImageCanvas(loadedCustomLogo);
-      const srcW =
-        logoSource instanceof HTMLCanvasElement
-          ? logoSource.width
-          : logoSource.naturalWidth;
-      const srcH =
-        logoSource instanceof HTMLCanvasElement
-          ? logoSource.height
-          : logoSource.naturalHeight;
+      const logoSource = prepareTransparentLogoCanvas(loadedCustomLogo);
+      const srcW = logoSource.width;
+      const srcH = logoSource.height;
       const maxCustomW = 420;
       const scaleImg = Math.min(maxCustomW / srcW, logoBoxH / srcH);
       const drawW = srcW * scaleImg;

@@ -8,6 +8,7 @@ import {
   Search,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
+const AOPE_TOP_REPORT_LOGO_URL = '/assets/aistudio/Logo.Cert_c1e8df76.png';
 import type {
   Bird,
   BirdModality,
@@ -15,11 +16,14 @@ import type {
   MemberFilter,
   ModalityRules,
   Stage,
+  StageCertificateTheme,
   StageEntry,
 } from '../types/championship';
 import {
   CANARIO_WATERMARK_URL,
   loadEnhancedWatermarkCanvas,
+  loadImageElement,
+  prepareTransparentLogoCanvas,
 } from '../utils/reportCanvasHelpers';
 import { exportReportToExcel, exportReportToPng } from '../utils/reportExport';
 import {
@@ -35,6 +39,7 @@ import {
   isTimeScoredModality,
   MAX_STAGES,
 } from '../utils/scoring';
+import { getModalityTheme } from '../utils/modalityTheme';
 import { BirdEvolutionChart } from './BirdEvolutionChart';
 import { CertificateGeneratorCard } from './CertificateGeneratorCard';
 import { MemberFilterControl } from './MemberFilterControl';
@@ -50,7 +55,12 @@ interface RankingViewProps {
   birds: Bird[];
   entries: StageEntry[];
   eventLogoDataUrl?: string;
-  onUpdateEventLogo: (logoDataUrl: string | undefined) => void;
+  certificateLogoDataUrl?: string;
+  onUpdateCertificateLogo: (logoDataUrl: string | undefined) => void;
+  onUpdateStageCertificateTheme?: (
+    stageId: string,
+    theme: StageCertificateTheme
+  ) => void;
   onOpenStageTournament: (stageId: string) => void;
 }
 
@@ -73,7 +83,9 @@ export function RankingView({
   birds,
   entries,
   eventLogoDataUrl,
-  onUpdateEventLogo,
+  certificateLogoDataUrl,
+  onUpdateCertificateLogo,
+  onUpdateStageCertificateTheme,
   onOpenStageTournament,
 }: RankingViewProps) {
   const part1Minutes = rules?.part1Minutes ?? 10;
@@ -89,6 +101,45 @@ export function RankingView({
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedBirdId, setExpandedBirdId] = useState<string | null>(null);
   const [canarioWatermarkUrl, setCanarioWatermarkUrl] = useState<string | null>(null);
+
+  const isAopeColeiro2026 = useMemo(() => {
+    if (modality !== 'Coleiro' || seasonYear !== 2026) return false;
+    const normalized = championshipName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    return normalized.includes('pernambucano') && normalized.includes('aope');
+  }, [championshipName, modality, seasonYear]);
+
+  const reportLogoDataUrl =
+    isAopeColeiro2026 && reportMode === 'top'
+      ? AOPE_TOP_REPORT_LOGO_URL
+      : (certificateLogoDataUrl ?? eventLogoDataUrl);
+
+  const [preparedReportLogoUrl, setPreparedReportLogoUrl] = useState<string | undefined>(
+    reportLogoDataUrl
+  );
+
+  useEffect(() => {
+    if (!reportLogoDataUrl) {
+      setPreparedReportLogoUrl(undefined);
+      return;
+    }
+    setPreparedReportLogoUrl(reportLogoDataUrl);
+    let active = true;
+    void loadImageElement(reportLogoDataUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const prepared = prepareTransparentLogoCanvas(img);
+        setPreparedReportLogoUrl(prepared.toDataURL('image/png'));
+      } catch {
+        setPreparedReportLogoUrl(reportLogoDataUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [reportLogoDataUrl]);
 
   useEffect(() => {
     if (!isCanarioModality) {
@@ -467,7 +518,7 @@ export function RankingView({
       stageLocation: data.stageLocation,
       issuedAtText: data.emittedLabel,
       filterLabel: FILTER_LABELS[memberFilter],
-      eventLogoDataUrl,
+      eventLogoDataUrl: reportLogoDataUrl,
       infoBlocks: data.infoBlocks,
       columns: data.pngColumns,
       rows: data.pngRows,
@@ -488,6 +539,18 @@ export function RankingView({
       {/* Header + Mode Switcher */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 print:hidden">
         <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+            {modality && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${getModalityTheme(modality).badgeClass}`}
+              >
+                {modality}
+              </span>
+            )}
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 truncate">
+              {championshipName} · Temporada {seasonYear}
+            </p>
+          </div>
           <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900">
             Rankings e Relatórios
           </h1>
@@ -637,11 +700,15 @@ export function RankingView({
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
-            {eventLogoDataUrl && (
+            {reportLogoDataUrl && (
               <img
-                src={eventLogoDataUrl}
+                src={preparedReportLogoUrl ?? reportLogoDataUrl}
                 alt={`Logotipo ${championshipName}`}
-                className="w-12 h-12 sm:w-16 sm:h-16 object-contain shrink-0"
+                className={
+                  isAopeColeiro2026 && reportMode === 'top'
+                    ? 'w-16 h-12 sm:w-24 sm:h-14 object-contain bg-transparent shrink-0'
+                    : 'w-12 h-12 sm:w-16 sm:h-16 object-contain bg-transparent shrink-0'
+                }
               />
             )}
             <div className="min-w-0">
@@ -1279,7 +1346,9 @@ export function RankingView({
         birds={birds}
         entries={entries}
         eventLogoDataUrl={eventLogoDataUrl}
-        onUpdateEventLogo={onUpdateEventLogo}
+        certificateLogoDataUrl={certificateLogoDataUrl}
+        onUpdateCertificateLogo={onUpdateCertificateLogo}
+        onUpdateStageCertificateTheme={onUpdateStageCertificateTheme}
         readOnly={readOnly}
         scoringPositions={scoringPositions}
         minPart1ToScore={minPart1ToScore}

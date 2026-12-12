@@ -1,8 +1,21 @@
 import { GState, jsPDF } from 'jspdf';
-import type { BirdModality } from '../types/championship';
-import { buildCertificateBackdropDataUrl } from './certificateBackdrop';
+import defaultAopeLogo from '../assets/aope-logo.svg';
+import type { BirdModality, StageCertificateTheme } from '../types/championship';
+import {
+  buildCertificateBackdropDataUrl,
+  buildDarkGoldLuxuryBackdropDataUrl,
+  buildDarkGoldMetricsCornerDataUrl,
+  buildDarkGoldSealDataUrl,
+  buildGoldAopeCrestDataUrl,
+} from './certificateBackdrop';
 import { loadTrimmedPresidentSignature } from './certificateSignature';
-import { trimTransparentImageCanvas } from './reportCanvasHelpers';
+import {
+  enhanceWatermarkCanvas,
+  loadWhitePresidentSignatureCanvas,
+  prepareTransparentLogoCanvas,
+  trimTransparentImageCanvas,
+} from './reportCanvasHelpers';
+export { prepareTransparentLogoCanvas as prepareTransparentCertificateLogoCanvas } from './reportCanvasHelpers';
 import { formatScoreValue, isTimeScoredModality } from './scoring';
 
 export const TRINCA_CERT_WATERMARK_URL = '/assets/aistudio/Trinca.Fundo_64444362.png';
@@ -39,6 +52,44 @@ export function getCertificateCustomWatermarkUrl(
   if (modality === 'Canário-da-Terra') return CANARIO_CERT_WATERMARK_URL;
   if (modality === 'Bicudo') return BICUDO_CERT_WATERMARK_URL;
   return null;
+}
+
+export function isMataNorteMegaTorneioStage(stageName?: string): boolean {
+  if (!stageName) return false;
+  const normalized = stageName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (
+    normalized.includes('amigos do mata norte') ||
+    (normalized.includes('mega torneio') && normalized.includes('mata norte')) ||
+    normalized.includes('mata norte')
+  );
+}
+
+export function resolveEffectiveCertificateTheme(
+  _modality?: BirdModality,
+  stageTheme?: StageCertificateTheme,
+  stageName?: string
+): StageCertificateTheme {
+  if (stageTheme === 'flag' || stageTheme === 'dark_gold') {
+    return stageTheme;
+  }
+  return isMataNorteMegaTorneioStage(stageName) ? 'dark_gold' : 'flag';
+}
+
+export async function loadGoldLuxuryWatermarkCanvas(
+  modality?: BirdModality
+): Promise<HTMLCanvasElement | null> {
+  const src = getCertificateCustomWatermarkUrl(modality) ?? COLEIRO_CERT_WATERMARK_URL;
+  const img = await loadImageElement(src);
+  if (!img || img.naturalWidth === 0 || img.naturalHeight === 0) return null;
+  const preparedSource = prepareCertificateWatermarkCanvas(img);
+  return enhanceWatermarkCanvas(preparedSource, [224, 185, 96], 0.56, {
+    stripInteriorFills: true,
+  });
 }
 
 export function prepareCertificateWatermarkCanvas(
@@ -208,6 +259,103 @@ export function prepareCertificateWatermarkCanvas(
   }
 }
 
+const prepareTransparentCertificateLogoCanvas = prepareTransparentLogoCanvas;
+
+export function prepareCustomSealTemplateWithoutAope(
+  templateImg: HTMLImageElement
+): HTMLCanvasElement {
+  const w = templateImg.naturalWidth;
+  const h = templateImg.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, w);
+  canvas.height = Math.max(1, h);
+  const ctx = canvas.getContext('2d');
+  if (!ctx || !w || !h) return canvas;
+
+  ctx.drawImage(templateImg, 0, 0, w, h);
+
+  try {
+    // Smoothly inpaint the baked-in "AOPE" wordmark & top yellow star tip on the 1200x896 blue flag band
+    const xStart = Math.max(18, Math.round(w * 0.388));
+    const xEnd = Math.min(w - 19, Math.round(w * 0.612));
+    const yStart = Math.max(6, Math.round(h * 0.044));
+    const yEnd = Math.min(h - 6, Math.round(h * 0.184));
+    const sampleSpan = Math.max(6, Math.round(w * 0.012));
+    const featherX = Math.max(8, Math.round(w * 0.012));
+    const featherY = Math.max(4, Math.round(h * 0.008));
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const { data } = imgData;
+    const spanW = Math.max(1, xEnd - xStart);
+
+    for (let y = yStart; y <= yEnd; y++) {
+      const rowOff = y * w * 4;
+      let lR = 0;
+      let lG = 0;
+      let lB = 0;
+      let lCount = 0;
+      for (let x = xStart - sampleSpan - 2; x < xStart - 2; x++) {
+        const idx = rowOff + x * 4;
+        lR += data[idx];
+        lG += data[idx + 1];
+        lB += data[idx + 2];
+        lCount++;
+      }
+
+      let rR = 0;
+      let rG = 0;
+      let rB = 0;
+      let rCount = 0;
+      for (let x = xEnd + 3; x <= xEnd + 3 + sampleSpan; x++) {
+        const idx = rowOff + x * 4;
+        rR += data[idx];
+        rG += data[idx + 1];
+        rB += data[idx + 2];
+        rCount++;
+      }
+
+      const avgLR = lCount ? lR / lCount : 48;
+      const avgLG = lCount ? lG / lCount : 68;
+      const avgLB = lCount ? lB / lCount : 128;
+      const avgRR = rCount ? rR / rCount : avgLR;
+      const avgRG = rCount ? rG / rCount : avgLG;
+      const avgRB = rCount ? rB / rCount : avgLB;
+
+      const vBlend =
+        y - yStart < featherY
+          ? (y - yStart) / featherY
+          : yEnd - y < featherY
+            ? (yEnd - y) / featherY
+            : 1;
+
+      for (let x = xStart; x <= xEnd; x++) {
+        const t = (x - xStart) / spanW;
+        const fillR = avgLR * (1 - t) + avgRR * t;
+        const fillG = avgLG * (1 - t) + avgRG * t;
+        const fillB = avgLB * (1 - t) + avgRB * t;
+
+        const hBlend =
+          x - xStart < featherX
+            ? (x - xStart) / featherX
+            : xEnd - x < featherX
+              ? (xEnd - x) / featherX
+              : 1;
+        const alpha = Math.max(0, Math.min(1, hBlend * vBlend));
+        const idx = rowOff + x * 4;
+        data[idx] = Math.round(data[idx] * (1 - alpha) + fillR * alpha);
+        data[idx + 1] = Math.round(data[idx + 1] * (1 - alpha) + fillG * alpha);
+        data[idx + 2] = Math.round(data[idx + 2] * (1 - alpha) + fillB * alpha);
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  } catch {
+    // Keep original template canvas on readback restrictions
+  }
+
+  return canvas;
+}
+
 export function getCertificateCustomBackgroundColor(
   modality?: BirdModality
 ): string | undefined {
@@ -259,6 +407,7 @@ export interface CertificateData {
   part2Songs: number;
   issuedAtText: string;
   eventLogoDataUrl?: string;
+  certificateTheme?: StageCertificateTheme;
 }
 
 function slugifyFilePart(value: string): string {
@@ -333,17 +482,17 @@ function loadImageElement(src: string): Promise<HTMLImageElement | null> {
 }
 
 function imageToPngDataUrl(
-  img: HTMLImageElement,
+  img: HTMLImageElement | HTMLCanvasElement,
   targetLongSide = 960
 ): string | null {
   try {
-    const scale = Math.max(
-      1,
-      targetLongSide / Math.max(img.naturalWidth, img.naturalHeight)
-    );
+    const srcW = img instanceof HTMLCanvasElement ? img.width : img.naturalWidth;
+    const srcH = img instanceof HTMLCanvasElement ? img.height : img.naturalHeight;
+    if (!srcW || !srcH) return null;
+    const scale = Math.max(1, targetLongSide / Math.max(srcW, srcH));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.width = Math.round(srcW * scale);
+    canvas.height = Math.round(srcH * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -466,9 +615,12 @@ async function renderCustomSealCertificateCanvas(
   const height = Math.round(baseH * scale);
 
   const sigAsset = await loadTrimmedPresidentSignature();
-  const [loadedTemplate, loadedSig] = await Promise.all([
+  const [loadedTemplate, loadedSig, loadedCustomLogo] = await Promise.all([
     loadImageElement(templateUrl),
     sigAsset?.dataUrl ? loadImageElement(sigAsset.dataUrl) : Promise.resolve(null),
+    data.eventLogoDataUrl
+      ? loadImageElement(data.eventLogoDataUrl)
+      : Promise.resolve(null),
   ]);
 
   const canvas = document.createElement('canvas');
@@ -482,15 +634,49 @@ async function renderCustomSealCertificateCanvas(
   ctx.fillStyle = '#fdfaf2';
   ctx.fillRect(0, 0, width, height);
 
-  if (loadedTemplate && loadedTemplate.naturalWidth > 0) {
+  const preparedCustomLogo =
+    loadedCustomLogo &&
+    loadedCustomLogo.naturalWidth > 0 &&
+    loadedCustomLogo.naturalHeight > 0
+      ? prepareTransparentCertificateLogoCanvas(loadedCustomLogo)
+      : null;
+
+  const templateSource =
+    loadedTemplate && loadedTemplate.naturalWidth > 0
+      ? preparedCustomLogo
+        ? prepareCustomSealTemplateWithoutAope(loadedTemplate)
+        : loadedTemplate
+      : null;
+
+  if (templateSource) {
     ctx.save();
     ctx.globalAlpha = 0.84;
-    ctx.drawImage(loadedTemplate, 0, 0, width, height);
+    ctx.drawImage(templateSource, 0, 0, width, height);
     ctx.restore();
   }
 
   const s = (v: number) => v * scale;
   const centerX = width / 2;
+
+  if (preparedCustomLogo && preparedCustomLogo.width > 0 && preparedCustomLogo.height > 0) {
+    const boxW = s(540);
+    const boxH = s(162);
+    const boxY = s(28);
+
+    const logoScale = Math.min(
+      boxW / preparedCustomLogo.width,
+      boxH / preparedCustomLogo.height
+    );
+    const drawW = preparedCustomLogo.width * logoScale;
+    const drawH = preparedCustomLogo.height * logoScale;
+    ctx.drawImage(
+      preparedCustomLogo,
+      centerX - drawW / 2,
+      boxY + (boxH - drawH) / 2,
+      drawW,
+      drawH
+    );
+  }
 
   // Soft ivory veil over central text area so flag/watermark stay gentle behind text
   // while keeping top AOPE logo, outer borders, and bottom-right gold seal vivid.
@@ -671,10 +857,365 @@ async function renderCustomSealCertificateCanvas(
   return canvas;
 }
 
+async function renderDarkGoldLuxuryCertificateCanvas(
+  data: CertificateData,
+  scale = 1.5
+): Promise<HTMLCanvasElement> {
+  const baseW = 1200;
+  const baseH = 896;
+  const width = Math.round(baseW * scale);
+  const height = Math.round(baseH * scale);
+
+  const backdropUrl = buildDarkGoldLuxuryBackdropDataUrl(baseW, baseH);
+  const cornerUrl = buildDarkGoldMetricsCornerDataUrl();
+  const sealUrl = buildDarkGoldSealDataUrl();
+  const defaultGoldCrestUrl = buildGoldAopeCrestDataUrl();
+
+  const isCustomUploadedLogo = Boolean(
+    data.eventLogoDataUrl && data.eventLogoDataUrl !== defaultAopeLogo
+  );
+
+  const [
+    loadedBackdrop,
+    loadedCorner,
+    loadedSeal,
+    goldWatermarkCanvas,
+    whiteSigCanvas,
+    loadedCustomLogo,
+    loadedDefaultGoldCrest,
+  ] = await Promise.all([
+    loadImageElement(backdropUrl),
+    loadImageElement(cornerUrl),
+    loadImageElement(sealUrl),
+    loadGoldLuxuryWatermarkCanvas(data.modality),
+    loadWhitePresidentSignatureCanvas(),
+    isCustomUploadedLogo && data.eventLogoDataUrl
+      ? loadImageElement(data.eventLogoDataUrl)
+      : Promise.resolve(null),
+    !isCustomUploadedLogo
+      ? loadImageElement(defaultGoldCrestUrl)
+      : Promise.resolve(null),
+  ]);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas não suportado neste navegador.');
+  }
+
+  const s = (v: number) => v * scale;
+  const centerX = width / 2;
+
+  // 1. Deep obsidian charcoal & metallic gold double frame + leaf corners
+  if (loadedBackdrop && loadedBackdrop.naturalWidth > 0) {
+    ctx.drawImage(loadedBackdrop, 0, 0, width, height);
+  } else {
+    ctx.fillStyle = '#11161d';
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // 2. Preserved Coleiro (or modality) Watermark tinted in metallic gold behind text & metrics box
+  if (
+    goldWatermarkCanvas &&
+    goldWatermarkCanvas.width > 0 &&
+    goldWatermarkCanvas.height > 0
+  ) {
+    const wmMaxW = s(560);
+    const wmMaxH = s(580);
+    const wmScale = Math.min(
+      wmMaxW / goldWatermarkCanvas.width,
+      wmMaxH / goldWatermarkCanvas.height
+    );
+    const drawW = goldWatermarkCanvas.width * wmScale;
+    const drawH = goldWatermarkCanvas.height * wmScale;
+    const drawX = centerX - drawW / 2;
+    const drawY = s(224) + (wmMaxH - drawH) / 2;
+
+    ctx.save();
+    ctx.globalAlpha = 0.36;
+    ctx.drawImage(goldWatermarkCanvas, drawX, drawY, drawW, drawH);
+    ctx.restore();
+  }
+
+  // 3. Top-Center Logo (transparent & large) or gold AOPE crest fallback
+  const preparedCustomLogo =
+    loadedCustomLogo &&
+    loadedCustomLogo.naturalWidth > 0 &&
+    loadedCustomLogo.naturalHeight > 0
+      ? prepareTransparentCertificateLogoCanvas(loadedCustomLogo)
+      : null;
+
+  if (preparedCustomLogo && preparedCustomLogo.width > 0 && preparedCustomLogo.height > 0) {
+    const boxW = s(460);
+    const boxH = s(140);
+    const boxY = s(46);
+    const logoScale = Math.min(
+      boxW / preparedCustomLogo.width,
+      boxH / preparedCustomLogo.height
+    );
+    const drawW = preparedCustomLogo.width * logoScale;
+    const drawH = preparedCustomLogo.height * logoScale;
+    ctx.drawImage(
+      preparedCustomLogo,
+      centerX - drawW / 2,
+      boxY + (boxH - drawH) / 2,
+      drawW,
+      drawH
+    );
+  } else if (loadedDefaultGoldCrest && loadedDefaultGoldCrest.naturalWidth > 0) {
+    const boxW = s(290);
+    const boxH = s(132);
+    const boxY = s(48);
+    const logoScale = Math.min(
+      boxW / loadedDefaultGoldCrest.naturalWidth,
+      boxH / loadedDefaultGoldCrest.naturalHeight
+    );
+    const drawW = loadedDefaultGoldCrest.naturalWidth * logoScale;
+    const drawH = loadedDefaultGoldCrest.naturalHeight * logoScale;
+    ctx.drawImage(
+      loadedDefaultGoldCrest,
+      centerX - drawW / 2,
+      boxY + (boxH - drawH) / 2,
+      drawW,
+      drawH
+    );
+  }
+
+  // 4. Typography (Metallic Gold & Warm Cream)
+  const fontFamily = 'Tahoma, Verdana, Geneva, sans-serif';
+  const stageCode = String(data.stageNumber).padStart(2, '0');
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+
+  // Championship Eyebrow
+  ctx.fillStyle = '#f1dd9e';
+  ctx.font = `700 ${s(14.5)}px ${fontFamily}`;
+  const eyebrow = `${data.championshipName.toUpperCase()} · TEMPORADA ${data.seasonYear}`;
+  ctx.fillText(eyebrow, centerX, s(212), s(960));
+
+  // Main Certificate Title (Brushed Metallic Gold)
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = s(2);
+  ctx.shadowBlur = s(5);
+  const titleGrad = ctx.createLinearGradient(0, s(222), 0, s(255));
+  titleGrad.addColorStop(0, '#faeaad');
+  titleGrad.addColorStop(0.55, '#e2b959');
+  titleGrad.addColorStop(1, '#c08e2c');
+  ctx.fillStyle = titleGrad;
+  ctx.font = `700 ${s(35)}px ${fontFamily}`;
+  ctx.fillText('CERTIFICADO DE PARTICIPAÇÃO', centerX, s(251));
+  ctx.restore();
+
+  // Intro line
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = `italic 500 ${s(17.5)}px ${fontFamily}`;
+  ctx.fillText('Certificamos oficialmente que a ave competidora', centerX, s(305));
+
+  // Bird Name (Gold)
+  let birdFontSize = 40;
+  ctx.font = `700 ${s(birdFontSize)}px ${fontFamily}`;
+  while (birdFontSize > 24 && ctx.measureText(data.birdName).width > s(900)) {
+    birdFontSize -= 2;
+    ctx.font = `700 ${s(birdFontSize)}px ${fontFamily}`;
+  }
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowOffsetY = s(1.5);
+  ctx.shadowBlur = s(4);
+  ctx.fillStyle = '#f4d57f';
+  ctx.fillText(data.birdName, centerX, s(352));
+  ctx.restore();
+
+  // Owner line
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = `700 ${s(17.5)}px ${fontFamily}`;
+  ctx.fillText(`Proprietário: ${data.ownerName}`, centerX, s(385), s(920));
+
+  // Participation statement
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = `italic 400 ${s(16.5)}px ${fontFamily}`;
+  const statement = `participou da Etapa ${stageCode} ${data.stageName}.`;
+  const stmtLines = wrapCanvasText(ctx, statement, s(900));
+  let stmtY = s(420);
+  for (const line of stmtLines.slice(0, 2)) {
+    ctx.fillText(line, centerX, stmtY);
+    stmtY += s(21);
+  }
+
+  // 5. Dark Frosted Glass Metrics Card with Gold Border & Corner Filigree
+  const boxX = s(114);
+  const boxY = s(456);
+  const boxW = s(972);
+  const boxH = s(162);
+  const boxR = s(14);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+  ctx.shadowOffsetY = s(8);
+  ctx.shadowBlur = s(18);
+  drawRoundedRect(ctx, boxX, boxY, boxW, boxH, boxR);
+  const cardFill = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY + boxH);
+  cardFill.addColorStop(0, 'rgba(15, 20, 27, 0.86)');
+  cardFill.addColorStop(0.5, 'rgba(24, 31, 41, 0.80)');
+  cardFill.addColorStop(1, 'rgba(13, 17, 23, 0.88)');
+  ctx.fillStyle = cardFill;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRect(ctx, boxX, boxY, boxW, boxH, boxR);
+  ctx.lineWidth = s(1.5);
+  ctx.strokeStyle = 'rgba(218, 179, 82, 0.88)';
+  ctx.stroke();
+
+  // Inner faint gold border & horizontal divider line
+  drawRoundedRect(ctx, boxX + s(4), boxY + s(4), boxW - s(8), boxH - s(8), boxR - s(3));
+  ctx.lineWidth = s(0.75);
+  ctx.strokeStyle = 'rgba(235, 204, 118, 0.28)';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(boxX + s(46), boxY + s(74));
+  ctx.lineTo(boxX + boxW - s(46), boxY + s(74));
+  ctx.strokeStyle = 'rgba(218, 179, 82, 0.32)';
+  ctx.lineWidth = s(1);
+  ctx.stroke();
+  ctx.restore();
+
+  // Four Gold Corner Filigree Ornaments inside the metrics box
+  if (loadedCorner && loadedCorner.naturalWidth > 0) {
+    const cornerSize = s(46);
+    const inset = s(7);
+    const drawCorner = (tx: number, ty: number, sx: number, sy: number) => {
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.scale(sx, sy);
+      ctx.drawImage(loadedCorner, 0, 0, cornerSize, cornerSize);
+      ctx.restore();
+    };
+    drawCorner(boxX + inset, boxY + inset, 1, 1);
+    drawCorner(boxX + boxW - inset, boxY + inset, -1, 1);
+    drawCorner(boxX + inset, boxY + boxH - inset, 1, -1);
+    drawCorner(boxX + boxW - inset, boxY + boxH - inset, -1, -1);
+  }
+
+  // Stage Title & Address inside box
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `700 ${s(16.5)}px ${fontFamily}`;
+  ctx.fillText(
+    `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    centerX,
+    s(489)
+  );
+
+  const singleLineAddress = normalizeSingleLineAddress(data.stageAddress);
+  if (singleLineAddress) {
+    ctx.fillStyle = '#cbd5e1';
+    let addrFontPx = 14;
+    const maxAddrW = boxW - s(96);
+    ctx.font = `400 ${s(addrFontPx)}px ${fontFamily}`;
+    while (addrFontPx > 8.5 && ctx.measureText(singleLineAddress).width > maxAddrW) {
+      addrFontPx -= 0.5;
+      ctx.font = `400 ${s(addrFontPx)}px ${fontFamily}`;
+    }
+    ctx.fillText(singleLineAddress, centerX, s(513), maxAddrW);
+  }
+
+  // 4 Metrics Columns
+  const isTimeModality = isTimeScoredModality(data.modality);
+  const cols = [
+    { label: 'COLOCAÇÃO', value: `${data.position}º Lugar`, color: '#f3d47f' },
+    { label: 'PONTUAÇÃO', value: `${data.points} pts`, color: '#f3d47f' },
+    {
+      label: isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN',
+      value: formatScoreValue(data.part1Songs, data.modality),
+      color: '#ffffff',
+    },
+    {
+      label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
+      value: formatScoreValue(data.part2Songs, data.modality),
+      color: '#ffffff',
+    },
+  ];
+  const colW = boxW / cols.length;
+  cols.forEach((col, idx) => {
+    const colCenter = boxX + colW * idx + colW / 2;
+    ctx.fillStyle = '#d9be7a';
+    ctx.font = `600 ${s(12)}px ${fontFamily}`;
+    ctx.fillText(col.label, colCenter, s(560));
+
+    ctx.fillStyle = col.color;
+    ctx.font = `700 ${s(25)}px ${fontFamily}`;
+    ctx.fillText(col.value, colCenter, s(596));
+  });
+
+  // 6. White President Signature & Footer
+  if (whiteSigCanvas && whiteSigCanvas.width > 0 && whiteSigCanvas.height > 0) {
+    const sigMaxW = s(190);
+    const sigMaxH = s(76);
+    const sigScale = Math.min(
+      sigMaxW / whiteSigCanvas.width,
+      sigMaxH / whiteSigCanvas.height
+    );
+    const drawW = whiteSigCanvas.width * sigScale;
+    const drawH = whiteSigCanvas.height * sigScale;
+    ctx.drawImage(
+      whiteSigCanvas,
+      centerX - drawW / 2,
+      s(806) - drawH,
+      drawW,
+      drawH
+    );
+  }
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = `700 ${s(15.5)}px ${fontFamily}`;
+  ctx.fillText('Presidente AOPE', centerX, s(830));
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = `400 ${s(11.5)}px ${fontFamily}`;
+  ctx.fillText(
+    `Emitido em ${data.issuedAtText} · Canto & Fibra · Documento Oficial`,
+    centerX,
+    s(849)
+  );
+
+  // 7. Bottom-Right Gold Rosette Seal with Black Ribbons
+  const sealCx = s(1030.5);
+  const sealCy = s(711);
+  if (loadedSeal && loadedSeal.naturalWidth > 0) {
+    const sealW = s(154);
+    const sealH = s(175.56);
+    ctx.drawImage(
+      loadedSeal,
+      sealCx - s(77),
+      sealCy - s(70.84),
+      sealW,
+      sealH
+    );
+  }
+  drawColeiroGoldSealText(ctx, data.position, sealCx, sealCy, scale);
+
+  return canvas;
+}
+
 export async function exportCertificateToPng(data: CertificateData): Promise<void> {
+  const effectiveTheme = resolveEffectiveCertificateTheme(
+    data.modality,
+    data.certificateTheme,
+    data.stageName
+  );
   const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(data.modality);
-  if (customSealTemplateUrl) {
-    const canvas = await renderCustomSealCertificateCanvas(data, customSealTemplateUrl, 1.5);
+  if (effectiveTheme === 'dark_gold' || customSealTemplateUrl) {
+    const canvas =
+      effectiveTheme === 'dark_gold'
+        ? await renderDarkGoldLuxuryCertificateCanvas(data, 1.5)
+        : await renderCustomSealCertificateCanvas(data, customSealTemplateUrl!, 1.5);
     await new Promise<void>((resolve, reject) => {
       canvas.toBlob((blob) => {
         if (!blob) {
@@ -759,20 +1300,25 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     const centerX = width / 2;
 
     // Top-center Logo (Large & Transparent)
-    const logoBoxW = 360;
-    const logoBoxH = 168;
-    const logoBoxX = centerX - logoBoxW / 2;
-    const logoBoxY = 66;
+    const preparedLogo =
+      loadedLogo && loadedLogo.naturalWidth > 0 && loadedLogo.naturalHeight > 0
+        ? prepareTransparentCertificateLogoCanvas(loadedLogo)
+        : null;
 
-    if (loadedLogo && loadedLogo.naturalWidth > 0 && loadedLogo.naturalHeight > 0) {
+    const logoBoxW = 520;
+    const logoBoxH = 200;
+    const logoBoxX = centerX - logoBoxW / 2;
+    const logoBoxY = 46;
+
+    if (preparedLogo && preparedLogo.width > 0 && preparedLogo.height > 0) {
       const scale = Math.min(
-        logoBoxW / loadedLogo.naturalWidth,
-        logoBoxH / loadedLogo.naturalHeight
+        logoBoxW / preparedLogo.width,
+        logoBoxH / preparedLogo.height
       );
-      const drawW = loadedLogo.naturalWidth * scale;
-      const drawH = loadedLogo.naturalHeight * scale;
+      const drawW = preparedLogo.width * scale;
+      const drawH = preparedLogo.height * scale;
       ctx.drawImage(
-        loadedLogo,
+        preparedLogo,
         centerX - drawW / 2,
         logoBoxY + (logoBoxH - drawH) / 2,
         drawW,
@@ -1024,9 +1570,17 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
 }
 
 export async function exportCertificateToPdf(data: CertificateData): Promise<void> {
+  const effectiveTheme = resolveEffectiveCertificateTheme(
+    data.modality,
+    data.certificateTheme,
+    data.stageName
+  );
   const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(data.modality);
-  if (customSealTemplateUrl) {
-    const canvas = await renderCustomSealCertificateCanvas(data, customSealTemplateUrl, 1.5);
+  if (effectiveTheme === 'dark_gold' || customSealTemplateUrl) {
+    const canvas =
+      effectiveTheme === 'dark_gold'
+        ? await renderDarkGoldLuxuryCertificateCanvas(data, 1.5)
+        : await renderCustomSealCertificateCanvas(data, customSealTemplateUrl!, 1.5);
     const imgDataUrl = canvas.toDataURL('image/png');
     const doc = new jsPDF({
       orientation: 'landscape',
@@ -1040,7 +1594,11 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
     const drawW = drawH * imgRatio;
     const offsetX = (pageW - drawW) / 2;
 
-    doc.setFillColor(245, 239, 224);
+    if (effectiveTheme === 'dark_gold') {
+      doc.setFillColor(12, 16, 22);
+    } else {
+      doc.setFillColor(245, 239, 224);
+    }
     doc.rect(0, 0, pageW, pageH, 'F');
     doc.addImage(imgDataUrl, 'PNG', offsetX, 0, drawW, drawH);
     doc.save(buildCertificateFilename(data, 'pdf'));
@@ -1076,9 +1634,14 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
       ? prepareCertificateWatermarkCanvas(loadedCustomWatermark)
       : null;
 
-  const pdfLogoDataUrl =
+  const preparedPdfLogo =
     loadedLogo && loadedLogo.naturalWidth > 0 && loadedLogo.naturalHeight > 0
-      ? imageToPngDataUrl(loadedLogo, 960)
+      ? prepareTransparentCertificateLogoCanvas(loadedLogo)
+      : null;
+
+  const pdfLogoDataUrl =
+    preparedPdfLogo && preparedPdfLogo.width > 0 && preparedPdfLogo.height > 0
+      ? imageToPngDataUrl(preparedPdfLogo, 960)
       : null;
 
   const pdfBackdropDataUrl =
@@ -1118,23 +1681,23 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   }
 
   // Top-Center Logo (Large & Transparent)
-  const logoBoxW = 68;
-  const logoBoxH = 31;
+  const logoBoxW = 98;
+  const logoBoxH = 37;
   const logoBoxX = centerX - logoBoxW / 2;
-  const logoBoxY = 14;
+  const logoBoxY = 10;
 
   if (
     pdfLogoDataUrl &&
-    loadedLogo &&
-    loadedLogo.naturalWidth > 0 &&
-    loadedLogo.naturalHeight > 0
+    preparedPdfLogo &&
+    preparedPdfLogo.width > 0 &&
+    preparedPdfLogo.height > 0
   ) {
     const scale = Math.min(
-      logoBoxW / loadedLogo.naturalWidth,
-      logoBoxH / loadedLogo.naturalHeight
+      logoBoxW / preparedPdfLogo.width,
+      logoBoxH / preparedPdfLogo.height
     );
-    const drawW = loadedLogo.naturalWidth * scale;
-    const drawH = loadedLogo.naturalHeight * scale;
+    const drawW = preparedPdfLogo.width * scale;
+    const drawH = preparedPdfLogo.height * scale;
     doc.addImage(
       pdfLogoDataUrl,
       'PNG',

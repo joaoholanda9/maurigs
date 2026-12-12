@@ -50,6 +50,8 @@ export interface Bird {
   createdAt: string;
 }
 
+export type StageCertificateTheme = 'flag' | 'dark_gold';
+
 export interface Stage {
   id: string;
   stageNumber: number;
@@ -59,6 +61,7 @@ export interface Stage {
   tiebreakMode: TiebreakMode;
   createdAt: string;
   closedAt?: string;
+  certificateTheme?: StageCertificateTheme;
 }
 
 export interface ClosedStageRecord {
@@ -123,6 +126,7 @@ export interface ChampionshipState {
   entries: StageEntry[];
   stageReminder?: StageReminderConfig;
   eventLogoDataUrl?: string;
+  certificateLogoDataUrl?: string;
 }
 
 export interface Championship {
@@ -140,6 +144,7 @@ export interface Championship {
   entries: StageEntry[];
   stageReminder?: StageReminderConfig;
   eventLogoDataUrl?: string;
+  certificateLogoDataUrl?: string;
 }
 
 export interface MultiChampionshipState {

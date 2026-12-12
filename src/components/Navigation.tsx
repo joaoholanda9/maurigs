@@ -11,6 +11,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import type { AppTab, Championship } from '../types/championship';
+import { getModalityTheme } from '../utils/modalityTheme';
 
 interface NavigationProps {
   activeTab: AppTab;
@@ -54,6 +55,7 @@ export function TopNav({
   onOpenNewChampionship,
 }: NavigationProps) {
   const isClosed = activeChampionship.status === 'Encerrado';
+  const modalityTheme = getModalityTheme(activeChampionship.modality);
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 print:hidden">
@@ -182,18 +184,20 @@ export function TopNav({
               )}
             </select>
 
-            <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-600 shrink-0">
-              <span className="font-semibold text-emerald-900">
+            <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-600 shrink-0">
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold ${modalityTheme.badgeClass}`}
+              >
                 {activeChampionship.modality}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums font-medium text-slate-600">
+              <span aria-hidden="true" className="hidden lg:inline">·</span>
+              <span className="hidden lg:inline font-mono tabular-nums font-medium text-slate-600">
                 {activeChampionship.stages.length}/{activeChampionship.plannedStages} etapas
               </span>
               {isClosed && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-slate-700 font-semibold">
+                  <span className="inline-flex items-center gap-1 text-red-700 font-semibold">
                     <Lock className="w-3 h-3" />
                     Encerrado
                   </span>
