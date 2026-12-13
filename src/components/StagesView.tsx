@@ -4,18 +4,23 @@ import {
   ArrowRight,
   CalendarDays,
   Hash,
+  ImagePlus,
   Lock,
   LockOpen,
   MapPin,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Bird, BirdModality, Stage, StageEntry } from '../types/championship';
+import { resolveStageCardLogoUrl } from '../utils/certificateExport';
 import { CLOSED_STAGE_BADGE_CLASS, getModalityTheme } from '../utils/modalityTheme';
+import { normalizeUploadedLogoFile } from '../utils/reportCanvasHelpers';
 import {
   compareStakeNumbers,
   formatDatePtBr,
@@ -32,11 +37,14 @@ interface StagesViewProps {
   stages: Stage[];
   birds: Bird[];
   entries: StageEntry[];
+  eventLogoDataUrl?: string;
+  certificateLogoDataUrl?: string;
   onAddStage: (input: {
     stageNumber: number;
     name: string;
     date: string;
     address: string;
+    logoDataUrl?: string;
   }) => { ok: boolean; error?: string; stage?: Stage };
   onUpdateStage: (
     id: string,
@@ -45,8 +53,10 @@ interface StagesViewProps {
       name: string;
       date: string;
       address: string;
+      logoDataUrl?: string;
     }
   ) => { ok: boolean; error?: string };
+  onUpdateStageLogo?: (stageId: string, logoDataUrl: string | undefined) => void;
   onDeleteStage: (id: string) => void;
   onCloseStage: (stageId: string) => { ok: boolean; error?: string };
   onReopenStage: (stageId: string) => { ok: boolean; error?: string };
@@ -66,8 +76,11 @@ export function StagesView({
   stages,
   birds,
   entries,
+  eventLogoDataUrl,
+  certificateLogoDataUrl,
   onAddStage,
   onUpdateStage,
+  onUpdateStageLogo,
   onDeleteStage,
   onCloseStage,
   onReopenStage,
@@ -92,7 +105,14 @@ export function StagesView({
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
   const [address, setAddress] = useState('');
+  const [logoDataUrlDraft, setLogoDataUrlDraft] = useState<string | undefined>(
+    undefined
+  );
   const [formError, setFormError] = useState<string | null>(null);
+  const [cardLogoError, setCardLogoError] = useState<string | null>(null);
+  const cardLogoInputRef = useRef<HTMLInputElement | null>(null);
+  const cardLogoTargetStageIdRef = useRef<string | null>(null);
+  const modalLogoInputRef = useRef<HTMLInputElement | null>(null);
 
   const birdMap = useMemo(() => new Map(birds.map((b) => [b.id, b])), [birds]);
 
@@ -181,6 +201,7 @@ export function StagesView({
     setName(`Etapa ${String(nextAvailableNumber).padStart(2, '0')}`);
     setDate(new Date().toISOString().slice(0, 10));
     setAddress('');
+    setLogoDataUrlDraft(undefined);
     setFormError(null);
     setModalOpen(true);
   };
@@ -192,6 +213,7 @@ export function StagesView({
     setName(stage.name);
     setDate(stage.date);
     setAddress(stage.address);
+    setLogoDataUrlDraft(stage.logoDataUrl);
     setFormError(null);
     setModalOpen(true);
   };
@@ -229,6 +251,48 @@ export function StagesView({
     }
   };
 
+  const handleCardLogoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetStageId = cardLogoTargetStageIdRef.current;
+    cardLogoTargetStageIdRef.current = null;
+    if (!file || !targetStageId || !onUpdateStageLogo) return;
+    setCardLogoError(null);
+    try {
+      const normalized = await normalizeUploadedLogoFile(file, {
+        maxW: 800,
+        maxH: 400,
+      });
+      onUpdateStageLogo(targetStageId, normalized);
+    } catch (err) {
+      setCardLogoError(
+        err instanceof Error ? err.message : 'Não foi possível carregar a logomarca.'
+      );
+    }
+  };
+
+  const handleModalLogoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError(null);
+    try {
+      const normalized = await normalizeUploadedLogoFile(file, {
+        maxW: 800,
+        maxH: 400,
+      });
+      setLogoDataUrlDraft(normalized);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Não foi possível carregar a logomarca.'
+      );
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
@@ -242,8 +306,20 @@ export function StagesView({
     }
 
     const res = editingStage
-      ? onUpdateStage(editingStage.id, { stageNumber, name, date, address })
-      : onAddStage({ stageNumber, name, date, address });
+      ? onUpdateStage(editingStage.id, {
+          stageNumber,
+          name,
+          date,
+          address,
+          logoDataUrl: logoDataUrlDraft,
+        })
+      : onAddStage({
+          stageNumber,
+          name,
+          date,
+          address,
+          logoDataUrl: logoDataUrlDraft,
+        });
 
     if (!res.ok) {
       setFormError(res.error ?? 'Não foi possível salvar a etapa.');
@@ -308,6 +384,25 @@ export function StagesView({
         )}
       </div>
 
+      {cardLogoError && (
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-xs font-medium text-red-800"
+        >
+          {cardLogoError}
+        </div>
+      )}
+
+      {onUpdateStageLogo && (
+        <input
+          ref={cardLogoInputRef}
+          type="file"
+          accept="image/*"
+          onChange={(e) => void handleCardLogoFileChange(e)}
+          className="hidden"
+        />
+      )}
+
       {/* Stage List */}
       {orderedStages.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-5 text-center">
@@ -337,6 +432,14 @@ export function StagesView({
             };
             const isStageClosed = Boolean(stage.closedAt);
             const isCardReadOnly = readOnly || isStageClosed;
+            const stageCardLogoUrl = resolveStageCardLogoUrl({
+              championshipName,
+              modality,
+              stageName: stage.name,
+              stageLogoDataUrl: stage.logoDataUrl,
+              eventLogoDataUrl,
+              certificateLogoDataUrl,
+            });
             return (
               <article
                 key={stage.id}
@@ -348,39 +451,77 @@ export function StagesView({
               >
                 <div className="space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-mono tabular-nums text-emerald-800 font-semibold">
-                          Etapa {String(stage.stageNumber).padStart(2, '0')}
-                        </span>
-                        {isStageClosed && (
-                          <span
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${CLOSED_STAGE_BADGE_CLASS}`}
-                          >
-                            <Lock className="w-2.5 h-2.5" />
-                            Encerrada
+                    <div className="flex items-start gap-2 min-w-0">
+                      {stageCardLogoUrl && (
+                        <img
+                          src={stageCardLogoUrl}
+                          alt={`Logotipo ${stage.name}`}
+                          className="w-11 h-9 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0 mt-0.5"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-mono tabular-nums text-emerald-800 font-semibold">
+                            Etapa {String(stage.stageNumber).padStart(2, '0')}
                           </span>
-                        )}
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md font-mono tabular-nums text-[11px] font-bold border ${
-                            stats.enrolled > 0
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-slate-50 text-slate-500 border-slate-200'
-                          }`}
-                        >
-                          {stats.enrolled} {stats.enrolled === 1 ? 'ave' : 'aves'}
-                        </span>
-                        <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                          {stats.withStake} {stats.withStake === 1 ? 'estaca' : 'estacas'}
-                        </span>
+                          {isStageClosed && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${CLOSED_STAGE_BADGE_CLASS}`}
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              Encerrada
+                            </span>
+                          )}
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md font-mono tabular-nums text-[11px] font-bold border ${
+                              stats.enrolled > 0
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-slate-50 text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {stats.enrolled} {stats.enrolled === 1 ? 'ave' : 'aves'}
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                            {stats.withStake} {stats.withStake === 1 ? 'estaca' : 'estacas'}
+                          </span>
+                        </div>
+                        <h2 className="mt-1 font-display text-sm sm:text-base font-bold text-slate-900 leading-snug truncate">
+                          {stage.name}
+                        </h2>
                       </div>
-                      <h2 className="mt-1 font-display text-sm sm:text-base font-bold text-slate-900 leading-snug truncate">
-                        {stage.name}
-                      </h2>
                     </div>
 
                     {!isCardReadOnly && (
                       <div className="flex items-center gap-0.5 shrink-0">
+                        {onUpdateStageLogo && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              cardLogoTargetStageIdRef.current = stage.id;
+                              cardLogoInputRef.current?.click();
+                            }}
+                            title={
+                              stage.logoDataUrl
+                                ? 'Trocar logomarca desta etapa'
+                                : 'Colocar logomarca nesta etapa'
+                            }
+                            aria-label={`Colocar ou trocar logomarca de ${stage.name}`}
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                          >
+                            <ImagePlus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onUpdateStageLogo && stage.logoDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateStageLogo(stage.id, undefined)}
+                            title="Restaurar logomarca padrão desta etapa"
+                            aria-label={`Restaurar logomarca padrão de ${stage.name}`}
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-emerald-700 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEditModal(stage)}
@@ -917,6 +1058,54 @@ export function StagesView({
                   placeholder="Rua, número, bairro, local/ginásio e cidade/UF"
                   className="w-full px-3 py-2 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
                 />
+              </div>
+
+              <div>
+                <span className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Logomarca da Etapa (opcional)
+                </span>
+                <input
+                  ref={modalLogoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleModalLogoFileChange(e)}
+                  className="hidden"
+                />
+                <div className="flex items-center gap-2.5 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                  {logoDataUrlDraft ? (
+                    <img
+                      src={logoDataUrlDraft}
+                      alt="Prévia da logomarca da etapa"
+                      className="w-14 h-10 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-10 rounded-lg bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                      <ImagePlus className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => modalLogoInputRef.current?.click()}
+                      className="min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>
+                        {logoDataUrlDraft ? 'Trocar Logo' : 'Colocar Logo'}
+                      </span>
+                    </button>
+                    {logoDataUrlDraft && (
+                      <button
+                        type="button"
+                        onClick={() => setLogoDataUrlDraft(undefined)}
+                        className="min-h-[32px] px-2 py-1 inline-flex items-center gap-1 text-xs font-medium text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Remover</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="pt-1 flex items-center justify-end gap-2">

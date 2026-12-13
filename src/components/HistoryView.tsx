@@ -21,6 +21,15 @@ import {
   type MemberFilter,
   type StageCertificateTheme,
 } from '../types/championship';
+import {
+  AOPE_OFFICIAL_LOGO_URL,
+  resolveReportLogoUrl,
+  resolveStageCardLogoUrl,
+} from '../utils/certificateExport';
+import {
+  loadImageElement,
+  prepareTransparentLogoCanvas,
+} from '../utils/reportCanvasHelpers';
 import { exportReportToExcel, exportReportToPng } from '../utils/reportExport';
 import {
   computeStageRanking,
@@ -102,6 +111,8 @@ export function HistoryView({
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
   const [stageSearch, setStageSearch] = useState('');
   const [confirmReopenOpen, setConfirmReopenOpen] = useState(false);
+  const [exportingPng, setExportingPng] = useState(false);
+  const [pngExportError, setPngExportError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!preselectedStageKey) return;
@@ -215,6 +226,43 @@ export function HistoryView({
     );
   }, [closedStages, selectedRecordKey]);
 
+  const selectedStageLogoUrl = selectedRecord
+    ? resolveReportLogoUrl({
+        championshipName: selectedRecord.championship.name,
+        modality: selectedRecord.championship.modality,
+        stageName: selectedRecord.stage.name,
+        stageLogoDataUrl: selectedRecord.stage.logoDataUrl,
+        eventLogoDataUrl: selectedRecord.championship.eventLogoDataUrl,
+        certificateLogoDataUrl: selectedRecord.championship.certificateLogoDataUrl,
+      })
+    : undefined;
+
+  const [preparedHistoryLogoUrl, setPreparedHistoryLogoUrl] = useState<string | undefined>(
+    selectedStageLogoUrl
+  );
+
+  useEffect(() => {
+    if (!selectedStageLogoUrl) {
+      setPreparedHistoryLogoUrl(undefined);
+      return;
+    }
+    setPreparedHistoryLogoUrl(selectedStageLogoUrl);
+    if (selectedStageLogoUrl !== AOPE_OFFICIAL_LOGO_URL) return;
+    let active = true;
+    void loadImageElement(selectedStageLogoUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const prepared = prepareTransparentLogoCanvas(img);
+        setPreparedHistoryLogoUrl(prepared.toDataURL('image/png'));
+      } catch {
+        setPreparedHistoryLogoUrl(selectedStageLogoUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedStageLogoUrl]);
+
   const part1Minutes = selectedRecord?.championship.rules.part1Minutes ?? 10;
   const part2Minutes = selectedRecord?.championship.rules.part2Minutes ?? 15;
   const scoringPositions = selectedRecord?.championship.rules.scoringPositions ?? 30;
@@ -324,56 +372,67 @@ export function HistoryView({
   };
 
   const handleExportStagePng = async () => {
-    if (!selectedRecord || qualifiedFilteredStage.length === 0) return;
+    if (!selectedRecord || qualifiedFilteredStage.length === 0 || exportingPng) return;
     const { championship, stage } = selectedRecord;
     const emittedLabel = formatClosedDate(new Date().toISOString());
     const stageLabel = `Etapa ${String(stage.stageNumber).padStart(2, '0')} — ${stage.name}`;
     const tieRule =
       stage.tiebreakMode === 'manual' ? 'Desempate Manual' : 'Mesma Pontuação';
 
-    await exportReportToPng({
-      filename: `historico-${championship.modality.toLowerCase()}-etapa-${String(stage.stageNumber).padStart(2, '0')}.png`,
-      championshipName: championship.name,
-      seasonYear: championship.seasonYear,
-      modality: championship.modality,
-      reportTitle: 'Relatório Oficial por Etapa',
-      stageHighlight: `${stage.stageNumber}ª ETAPA ${formatDatePtBr(stage.date)}`,
-      stageLocation: stage.address,
-      issuedAtText: emittedLabel,
-      filterLabel: FILTER_LABELS[memberFilter],
-      eventLogoDataUrl:
-        championship.certificateLogoDataUrl ?? championship.eventLogoDataUrl,
-      infoBlocks: [
-        {
-          label: 'Etapa Encerrada',
-          value: `${stageLabel} · Data: ${formatDatePtBr(stage.date)}`,
-        },
-        {
-          label: 'Local',
-          value: stage.address,
-        },
-        {
-          label: 'Participação e Desempate',
-          value: `${qualifiedFilteredStage.length} aves pontuaram · 1º ${part2Minutes}m > 2º ${part1Minutes}m > ${tieRule}`,
-        },
-      ],
-      columns: [
-        { label: 'POS', width: 76, align: 'center', emphasis: 'bold' },
-        { label: 'NOME DA AVE', width: 326, align: 'center', emphasis: 'bold' },
-        { label: 'PROPRIETÁRIO', width: 372, align: 'center' },
-        { label: 'PARCIAL', width: 110, align: 'center' },
-        { label: 'FINAL', width: 110, align: 'center' },
-        { label: 'PONTUAÇÃO', width: 126, align: 'center', emphasis: 'emerald' },
-      ],
-      rows: qualifiedFilteredStage.map((r) => [
-        `${r.position}º`,
-        r.bird.name.toUpperCase(),
-        r.bird.ownerName.toUpperCase(),
-        formatScoreValue(r.entry.part1Songs, championship.modality),
-        formatScoreValue(r.entry.part2Songs, championship.modality),
-        String(r.points),
-      ]),
-    });
+    setPngExportError(null);
+    setExportingPng(true);
+    try {
+      await exportReportToPng({
+        filename: `historico-${championship.modality.toLowerCase()}-etapa-${String(stage.stageNumber).padStart(2, '0')}.png`,
+        championshipName: championship.name,
+        seasonYear: championship.seasonYear,
+        modality: championship.modality,
+        reportTitle: 'Relatório Oficial por Etapa',
+        stageHighlight: `${stage.stageNumber}ª ETAPA ${formatDatePtBr(stage.date)}`,
+        stageLocation: stage.address,
+        issuedAtText: emittedLabel,
+        filterLabel: FILTER_LABELS[memberFilter],
+        eventLogoDataUrl: selectedStageLogoUrl,
+        infoBlocks: [
+          {
+            label: 'Etapa Encerrada',
+            value: `${stageLabel} · Data: ${formatDatePtBr(stage.date)}`,
+          },
+          {
+            label: 'Local',
+            value: stage.address,
+          },
+          {
+            label: 'Participação e Desempate',
+            value: `${qualifiedFilteredStage.length} aves pontuaram · 1º ${part2Minutes}m > 2º ${part1Minutes}m > ${tieRule}`,
+          },
+        ],
+        columns: [
+          { label: 'POS', width: 76, align: 'center', emphasis: 'bold' },
+          { label: 'NOME DA AVE', width: 326, align: 'center', emphasis: 'bold' },
+          { label: 'PROPRIETÁRIO', width: 372, align: 'center' },
+          { label: 'PARCIAL', width: 110, align: 'center' },
+          { label: 'FINAL', width: 110, align: 'center' },
+          { label: 'PONTUAÇÃO', width: 126, align: 'center', emphasis: 'emerald' },
+        ],
+        rows: qualifiedFilteredStage.map((r) => [
+          `${r.position}º`,
+          r.bird.name.toUpperCase(),
+          r.bird.ownerName.toUpperCase(),
+          formatScoreValue(r.entry.part1Songs, championship.modality),
+          formatScoreValue(r.entry.part2Songs, championship.modality),
+          String(r.points),
+        ]),
+      });
+    } catch (err) {
+      setPngExportError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar o relatório em PNG.'
+      );
+    } finally {
+      setExportingPng(false);
+    }
   };
 
   const handleExportStageCsv = () => {
@@ -493,11 +552,15 @@ export function HistoryView({
         <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-2 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2.5 min-w-0">
-              {(championship.certificateLogoDataUrl ?? championship.eventLogoDataUrl) && (
+              {selectedStageLogoUrl && (
                 <img
-                  src={championship.certificateLogoDataUrl ?? championship.eventLogoDataUrl}
+                  src={preparedHistoryLogoUrl ?? selectedStageLogoUrl}
                   alt={`Logotipo ${championship.name}`}
-                  className="w-10 h-10 object-contain bg-transparent shrink-0"
+                  className={
+                    selectedStageLogoUrl === AOPE_OFFICIAL_LOGO_URL
+                      ? 'w-16 h-11 sm:w-20 sm:h-12 object-contain bg-transparent shrink-0'
+                      : 'w-10 h-10 object-contain bg-transparent shrink-0'
+                  }
                 />
               )}
               <div className="min-w-0">
@@ -608,7 +671,7 @@ export function HistoryView({
               <button
                 type="button"
                 onClick={() => void handleExportStagePng()}
-                disabled={qualifiedFilteredStage.length === 0}
+                disabled={exportingPng || qualifiedFilteredStage.length === 0}
                 title={
                   qualifiedFilteredStage.length === 0
                     ? 'É necessário ao menos uma ave pontuada para gerar a arte PNG'
@@ -617,8 +680,13 @@ export function HistoryView({
                 className="min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg cursor-pointer"
               >
                 <ImageDown className="w-3.5 h-3.5 text-emerald-700" />
-                <span>PNG</span>
+                <span>{exportingPng ? 'Gerando PNG...' : 'PNG'}</span>
               </button>
+              {pngExportError && (
+                <span className="text-[11px] font-medium text-red-700">
+                  {pngExportError}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={handleExportStageExcel}
@@ -925,6 +993,14 @@ export function HistoryView({
             const key = makeRecordKey(championship.id, stage.id);
             const summary = cardSummaries.get(key);
             const theme = getModalityTheme(championship.modality);
+            const cardLogoUrl = resolveStageCardLogoUrl({
+              championshipName: championship.name,
+              modality: championship.modality,
+              stageName: stage.name,
+              stageLogoDataUrl: stage.logoDataUrl,
+              eventLogoDataUrl: championship.eventLogoDataUrl,
+              certificateLogoDataUrl: championship.certificateLogoDataUrl,
+            });
             return (
               <button
                 key={key}
@@ -947,13 +1023,22 @@ export function HistoryView({
                     </span>
                   </div>
 
-                  <div>
-                    <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 leading-snug truncate">
-                      Etapa {String(stage.stageNumber).padStart(2, '0')} — {stage.name}
-                    </h2>
-                    <p className={`text-[11px] font-semibold truncate ${theme.textAccentClass}`}>
-                      {championship.name}
-                    </p>
+                  <div className="flex items-start gap-2 min-w-0">
+                    {cardLogoUrl && (
+                      <img
+                        src={cardLogoUrl}
+                        alt={`Logotipo ${stage.name}`}
+                        className="w-10 h-8 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0 mt-0.5"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 leading-snug truncate">
+                        Etapa {String(stage.stageNumber).padStart(2, '0')} — {stage.name}
+                      </h2>
+                      <p className={`text-[11px] font-semibold truncate ${theme.textAccentClass}`}>
+                        {championship.name}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="space-y-0.5 text-[11px] text-slate-600">

@@ -98,6 +98,7 @@ function sanitizeStages(
       s.certificateTheme === 'flag' || s.certificateTheme === 'dark_gold'
         ? s.certificateTheme
         : undefined,
+    logoDataUrl: sanitizeEventLogo(s.logoDataUrl),
   }));
 }
 
@@ -239,6 +240,7 @@ function sanitizeChampionship(raw: Partial<Championship>): Championship {
     stageReminder: sanitizeStageReminder(raw.stageReminder),
     eventLogoDataUrl: resolveLoadedEventLogo(raw.eventLogoDataUrl),
     certificateLogoDataUrl: sanitizeEventLogo(raw.certificateLogoDataUrl),
+    rankingLogoDataUrl: sanitizeEventLogo(raw.rankingLogoDataUrl),
   };
 }
 
@@ -477,6 +479,7 @@ export function useChampionshipStore() {
       stageReminder: activeChampionship.stageReminder,
       eventLogoDataUrl: activeChampionship.eventLogoDataUrl,
       certificateLogoDataUrl: activeChampionship.certificateLogoDataUrl,
+      rankingLogoDataUrl: activeChampionship.rankingLogoDataUrl,
     }),
     [activeChampionship]
   );
@@ -761,6 +764,24 @@ export function useChampionshipStore() {
     [activeChampionship.id]
   );
 
+  const updateRankingLogo = useCallback(
+    (logoDataUrl: string | undefined, championshipId?: string) => {
+      const targetId = championshipId ?? activeChampionship.id;
+      setMultiState((prev) => ({
+        ...prev,
+        championships: prev.championships.map((c) => {
+          if (c.id !== targetId || c.status === 'Encerrado') return c;
+          return {
+            ...c,
+            rankingLogoDataUrl:
+              logoDataUrl === undefined ? undefined : sanitizeEventLogo(logoDataUrl),
+          };
+        }),
+      }));
+    },
+    [activeChampionship.id]
+  );
+
   const updateStageCertificateTheme = useCallback(
     (
       stageId: string,
@@ -776,6 +797,33 @@ export function useChampionshipStore() {
             ...c,
             stages: c.stages.map((s) =>
               s.id === stageId ? { ...s, certificateTheme: theme } : s
+            ),
+          };
+        }),
+      }));
+    },
+    [activeChampionship.id]
+  );
+
+  const updateStageLogo = useCallback(
+    (
+      stageId: string,
+      logoDataUrl: string | undefined,
+      championshipId?: string
+    ) => {
+      const targetId = championshipId ?? activeChampionship.id;
+      const sanitizedLogo =
+        logoDataUrl === undefined ? undefined : sanitizeEventLogo(logoDataUrl);
+      setMultiState((prev) => ({
+        ...prev,
+        championships: prev.championships.map((c) => {
+          if (c.id !== targetId || c.status === 'Encerrado') return c;
+          return {
+            ...c,
+            stages: c.stages.map((s) =>
+              s.id === stageId && !isStageClosed(s)
+                ? { ...s, logoDataUrl: sanitizedLogo }
+                : s
             ),
           };
         }),
@@ -911,7 +959,13 @@ export function useChampionshipStore() {
 
   // --- STAGES CRUD ---
   const addStage = useCallback(
-    (input: { stageNumber: number; name: string; date: string; address: string }): {
+    (input: {
+      stageNumber: number;
+      name: string;
+      date: string;
+      address: string;
+      logoDataUrl?: string;
+    }): {
       ok: boolean;
       error?: string;
       stage?: Stage;
@@ -939,6 +993,11 @@ export function useChampionshipStore() {
         };
       }
 
+      const sanitizedLogo =
+        input.logoDataUrl === undefined
+          ? undefined
+          : sanitizeEventLogo(input.logoDataUrl);
+
       const newStage: Stage = {
         id: generateId('stage'),
         stageNumber: input.stageNumber,
@@ -947,6 +1006,7 @@ export function useChampionshipStore() {
         address: input.address.trim(),
         tiebreakMode: 'manual',
         createdAt: new Date().toISOString(),
+        ...(sanitizedLogo ? { logoDataUrl: sanitizedLogo } : {}),
       };
 
       updateActiveChampionship((champ) => ({
@@ -1027,7 +1087,13 @@ export function useChampionshipStore() {
   const updateStage = useCallback(
     (
       id: string,
-      input: { stageNumber: number; name: string; date: string; address: string }
+      input: {
+        stageNumber: number;
+        name: string;
+        date: string;
+        address: string;
+        logoDataUrl?: string;
+      }
     ): { ok: boolean; error?: string } => {
       if (activeChampionship.status === 'Encerrado') {
         return {
@@ -1052,6 +1118,12 @@ export function useChampionshipStore() {
         };
       }
 
+      const hasLogoUpdate = 'logoDataUrl' in input;
+      const sanitizedLogo =
+        input.logoDataUrl === undefined
+          ? undefined
+          : sanitizeEventLogo(input.logoDataUrl);
+
       updateActiveChampionship((champ) => ({
         ...champ,
         stages: champ.stages
@@ -1063,6 +1135,7 @@ export function useChampionshipStore() {
                   name: input.name.trim(),
                   date: input.date,
                   address: input.address.trim(),
+                  ...(hasLogoUpdate ? { logoDataUrl: sanitizedLogo } : {}),
                 }
               : s
           )
@@ -1468,7 +1541,9 @@ export function useChampionshipStore() {
     updateStageReminder,
     updateEventLogo,
     updateCertificateLogo,
+    updateRankingLogo,
     updateStageCertificateTheme,
+    updateStageLogo,
     addBird,
     importMissingModalityBirds,
     updateBird,

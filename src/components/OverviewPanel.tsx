@@ -17,7 +17,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AOPE_OFFICIAL_LOGO_URL,
+  isAopePernambucanoColeiroChampionship,
+} from '../utils/certificateExport';
+import {
   loadImageElement,
+  normalizeUploadedLogoFile,
   prepareTransparentLogoCanvas,
 } from '../utils/reportCanvasHelpers';
 import {
@@ -58,13 +63,13 @@ interface OverviewPanelProps {
     error?: string;
   };
   onUpdateStageReminder: (input: StageReminderConfig) => void;
+  onUpdateStageLogo?: (stageId: string, logoDataUrl: string | undefined) => void;
   onImportJson: (jsonText: string) => { ok: boolean; error?: string };
   onResetToEmpty: () => void;
   onLoadSampleData: () => void;
 }
 
 const NOTIFIED_KEY = 'canto_anilha_notified_stage_v1';
-const AOPE_PANEL_LOGO_URL = '/assets/aistudio/Logo.Cert_c1e8df76.png';
 
 function parseLocalDateOnly(isoDate: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
@@ -101,6 +106,7 @@ export function OverviewPanel({
   onDeleteChampionship,
   onUpdateSettings,
   onUpdateStageReminder,
+  onUpdateStageLogo,
   onImportJson,
   onResetToEmpty,
   onLoadSampleData,
@@ -108,43 +114,17 @@ export function OverviewPanel({
   const isClosed = championship.status === 'Encerrado';
   const canDeleteChampionship = multiState.championships.length > 1;
   const isTimeModality = isTimeScoredModality(championship.modality);
-  const isAopeColeiroChampionship = useMemo(() => {
-    if (championship.modality !== 'Coleiro') return false;
-    const normalized = state.championshipName
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-    return normalized.includes('pernambucano') && normalized.includes('aope');
-  }, [championship.modality, state.championshipName]);
-  const panelLogoUrl = isAopeColeiroChampionship
-    ? AOPE_PANEL_LOGO_URL
-    : state.eventLogoDataUrl;
-  const [preparedPanelLogoUrl, setPreparedPanelLogoUrl] = useState<string | undefined>(
-    panelLogoUrl
+  const isAopeColeiroChampionship = useMemo(
+    () =>
+      isAopePernambucanoColeiroChampionship(
+        state.championshipName,
+        championship.modality
+      ),
+    [championship.modality, state.championshipName]
   );
-
-  useEffect(() => {
-    if (!panelLogoUrl) {
-      setPreparedPanelLogoUrl(undefined);
-      return;
-    }
-    setPreparedPanelLogoUrl(panelLogoUrl);
-    if (!isAopeColeiroChampionship) return;
-    let active = true;
-    void loadImageElement(panelLogoUrl).then((img) => {
-      if (!active || !img || img.naturalWidth === 0) return;
-      try {
-        const prepared = prepareTransparentLogoCanvas(img);
-        setPreparedPanelLogoUrl(prepared.toDataURL('image/png'));
-      } catch {
-        setPreparedPanelLogoUrl(panelLogoUrl);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [isAopeColeiroChampionship, panelLogoUrl]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const stageLogoInputRef = useRef<HTMLInputElement | null>(null);
+  const [stageLogoError, setStageLogoError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDeleteChampOpen, setConfirmDeleteChampOpen] = useState(false);
   const [deleteChampError, setDeleteChampError] = useState<string | null>(null);
@@ -277,6 +257,61 @@ export function OverviewPanel({
     });
     return stageWithNoScores ?? pool[pool.length - 1];
   }, [orderedStages, state.entries]);
+
+  const panelLogoUrl =
+    spotlightStage?.logoDataUrl ??
+    (isAopeColeiroChampionship
+      ? AOPE_OFFICIAL_LOGO_URL
+      : state.eventLogoDataUrl);
+  const [preparedPanelLogoUrl, setPreparedPanelLogoUrl] = useState<string | undefined>(
+    panelLogoUrl
+  );
+
+  useEffect(() => {
+    if (!panelLogoUrl) {
+      setPreparedPanelLogoUrl(undefined);
+      return;
+    }
+    setPreparedPanelLogoUrl(panelLogoUrl);
+    if (!isAopeColeiroChampionship && !spotlightStage?.logoDataUrl) return;
+    let active = true;
+    void loadImageElement(panelLogoUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const prepared = prepareTransparentLogoCanvas(img);
+        setPreparedPanelLogoUrl(prepared.toDataURL('image/png'));
+      } catch {
+        setPreparedPanelLogoUrl(panelLogoUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAopeColeiroChampionship, spotlightStage?.logoDataUrl, panelLogoUrl]);
+
+  const canEditSpotlightLogo = Boolean(
+    spotlightStage && !spotlightStage.closedAt && !isClosed && onUpdateStageLogo
+  );
+
+  const handleSpotlightLogoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !spotlightStage || !onUpdateStageLogo) return;
+    setStageLogoError(null);
+    try {
+      const normalized = await normalizeUploadedLogoFile(file, {
+        maxW: 800,
+        maxH: 400,
+      });
+      onUpdateStageLogo(spotlightStage.id, normalized);
+    } catch (err) {
+      setStageLogoError(
+        err instanceof Error ? err.message : 'Não foi possível carregar a logomarca.'
+      );
+    }
+  };
 
   const generalRanking = useMemo(
     () =>
@@ -531,16 +566,54 @@ export function OverviewPanel({
       <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 max-w-2xl">
-            {panelLogoUrl && (
-              <img
-                src={preparedPanelLogoUrl ?? panelLogoUrl}
-                alt={`Logotipo ${state.championshipName}`}
-                className={
-                  isAopeColeiroChampionship
-                    ? 'w-16 h-11 sm:w-20 sm:h-12 rounded-xl object-contain bg-white border border-slate-200 px-1.5 py-1 shrink-0'
-                    : 'w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0'
-                }
-              />
+            {(panelLogoUrl || canEditSpotlightLogo) && (
+              <div className="flex flex-col items-center gap-1 shrink-0">
+                {panelLogoUrl && (
+                  <img
+                    src={preparedPanelLogoUrl ?? panelLogoUrl}
+                    alt={`Logotipo ${spotlightStage?.name ?? state.championshipName}`}
+                    className={
+                      isAopeColeiroChampionship || Boolean(spotlightStage?.logoDataUrl)
+                        ? 'w-16 h-11 sm:w-20 sm:h-12 rounded-xl object-contain bg-white border border-slate-200 px-1.5 py-1 shrink-0'
+                        : 'w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0'
+                    }
+                  />
+                )}
+                {canEditSpotlightLogo && spotlightStage && onUpdateStageLogo && (
+                  <div className="flex items-center gap-1">
+                    <input
+                      ref={stageLogoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleSpotlightLogoChange(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => stageLogoInputRef.current?.click()}
+                      title="Colocar ou trocar logomarca desta etapa"
+                      className="px-1.5 py-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md cursor-pointer"
+                    >
+                      <Upload className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
+                      <span>{spotlightStage.logoDataUrl ? 'Trocar' : 'Logo'}</span>
+                    </button>
+                    {spotlightStage.logoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateStageLogo(spotlightStage.id, undefined);
+                          setStageLogoError(null);
+                        }}
+                        aria-label="Restaurar logomarca padrão da etapa"
+                        title="Restaurar logomarca padrão da etapa"
+                        className="p-0.5 inline-flex items-center justify-center text-slate-500 hover:text-red-700 hover:bg-red-50 border border-slate-200 rounded-md cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
@@ -593,6 +666,9 @@ export function OverviewPanel({
                 <p className="text-xs text-slate-600">
                   Cadastre as aves competidoras e crie a primeira etapa para iniciar a contagem dos torneios.
                 </p>
+              )}
+              {stageLogoError && (
+                <p className="text-[11px] font-medium text-red-700">{stageLogoError}</p>
               )}
             </div>
           </div>

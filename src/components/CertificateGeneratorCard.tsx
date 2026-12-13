@@ -24,11 +24,13 @@ import {
   getCertificateCustomWatermarkUrl,
   getCustomSealCertificateTemplateUrl,
   hexToRgba,
+  isMataNorteMegaTorneioStage,
   loadGoldLuxuryWatermarkCanvas,
   normalizeSingleLineAddress,
   prepareCertificateWatermarkCanvas,
   prepareCustomSealTemplateWithoutAope,
   prepareTransparentCertificateLogoCanvas,
+  resolveCertificateLogoUrl,
   resolveEffectiveCertificateTheme,
 } from '../utils/certificateExport';
 import {
@@ -38,14 +40,19 @@ import {
 import {
   loadImageElement,
   loadWhitePresidentSignatureCanvas,
+  normalizeUploadedLogoFile,
 } from '../utils/reportCanvasHelpers';
 import {
   computeStageRanking,
+  computeTop60Ranking,
+  countConcludedStages,
   formatDatePtBr,
   formatScoreValue,
   getModalityTopLimit,
   isTimeScoredModality,
 } from '../utils/scoring';
+
+const GENERAL_TOP60_FILTER_ID = '__general_top60__';
 
 interface CertificateGeneratorCardProps {
   championshipName: string;
@@ -65,54 +72,21 @@ interface CertificateGeneratorCardProps {
   scoringPositions?: number;
   minPart1ToScore?: number;
   lockedStageId?: string;
+  preferredStageFilterId?: string;
 }
 
 interface QualifyingRecord {
   key: string;
-  stage: Stage;
+  isGeneralRanking?: boolean;
+  stage?: Stage;
   bird: Bird;
   stakeNumber: string;
   position: number;
   points: number;
   part1Songs: number;
   part2Songs: number;
-}
-
-function normalizeUploadedLogo(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Falha ao ler a imagem.'));
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) {
-        reject(new Error('Arquivo vazio.'));
-        return;
-      }
-      const img = new Image();
-      img.onerror = () => reject(new Error('Formato de imagem não suportado.'));
-      img.onload = () => {
-        const maxW = 1000;
-        const maxH = 500;
-        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
-        const w = Math.max(1, Math.round(img.naturalWidth * scale));
-        const h = Math.max(1, Math.round(img.naturalHeight * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(dataUrl);
-          return;
-        }
-        ctx.clearRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        const transparentCanvas = prepareTransparentCertificateLogoCanvas(canvas);
-        resolve(transparentCanvas.toDataURL('image/png'));
-      };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-  });
+  stagesDisputed?: number;
+  concludedStagesCount?: number;
 }
 
 export function CertificateGeneratorCard({
@@ -130,20 +104,40 @@ export function CertificateGeneratorCard({
   scoringPositions = 30,
   minPart1ToScore = 1,
   lockedStageId,
+  preferredStageFilterId,
 }: CertificateGeneratorCardProps) {
   const isTimeModality = isTimeScoredModality(modality);
   const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(modality);
   const isCustomSealTemplate = Boolean(customSealTemplateUrl);
-  const effectiveCertificateLogoUrl = isCustomSealTemplate
-    ? certificateLogoDataUrl
-    : (certificateLogoDataUrl ?? eventLogoDataUrl);
   const canEditLogo = Boolean(onUpdateCertificateLogo);
-  const certificatePositionsLimit = modality
-    ? Math.min(isCustomSealTemplate ? 30 : getModalityTopLimit(modality), scoringPositions)
-    : scoringPositions;
+  const isMataNorteChampionship = isMataNorteMegaTorneioStage(championshipName);
+  const standardPositionsLimit = Math.min(
+    isCustomSealTemplate ? 30 : getModalityTopLimit(modality),
+    scoringPositions
+  );
+
+  const [stageFilterId, setStageFilterId] = useState<string>(
+    () => lockedStageId ?? preferredStageFilterId ?? 'all'
+  );
+
+  const activeFilterStageName = useMemo(() => {
+    const targetId = lockedStageId ?? stageFilterId;
+    if (!targetId || targetId === 'all' || targetId === GENERAL_TOP60_FILTER_ID) {
+      return undefined;
+    }
+    return stages.find((s) => s.id === targetId)?.name;
+  }, [lockedStageId, stageFilterId, stages]);
+
+  const isTop60CertificateContext =
+    isMataNorteChampionship || isMataNorteMegaTorneioStage(activeFilterStageName);
+
+  const certificatePositionsLimit = isTop60CertificateContext
+    ? Math.max(60, scoringPositions)
+    : standardPositionsLimit;
 
   const [maxPosition, setMaxPosition] = useState<number>(certificatePositionsLimit);
-  const [stageFilterId, setStageFilterId] = useState<string>(() => lockedStageId ?? 'all');
+  const [generalCertificateTheme, setGeneralCertificateTheme] =
+    useState<StageCertificateTheme>('flag');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [exportingType, setExportingType] = useState<'png' | 'pdf' | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -164,6 +158,26 @@ export function CertificateGeneratorCard({
       setStageFilterId(lockedStageId);
     }
   }, [lockedStageId]);
+
+  useEffect(() => {
+    if (!isMataNorteChampionship && stageFilterId === GENERAL_TOP60_FILTER_ID) {
+      setStageFilterId('all');
+    }
+  }, [isMataNorteChampionship, stageFilterId]);
+
+  useEffect(() => {
+    if (lockedStageId) return;
+    if (preferredStageFilterId) {
+      if (preferredStageFilterId === GENERAL_TOP60_FILTER_ID && !isMataNorteChampionship) {
+        return;
+      }
+      setStageFilterId(preferredStageFilterId);
+    } else {
+      setStageFilterId((prev) =>
+        prev === GENERAL_TOP60_FILTER_ID ? 'all' : prev
+      );
+    }
+  }, [lockedStageId, preferredStageFilterId, isMataNorteChampionship]);
 
   const cornerOrnamentUrl = useMemo(() => buildBotanicalCornerDataUrl(), []);
   const watermarkUrl = useMemo(() => buildCertificateWatermarkDataUrl(), []);
@@ -225,54 +239,6 @@ export function CertificateGeneratorCard({
     };
   }, [customWatermarkRawUrl]);
 
-  const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | undefined>(
-    effectiveCertificateLogoUrl
-  );
-  const [cleanedCustomTemplateUrl, setCleanedCustomTemplateUrl] = useState<
-    string | null
-  >(null);
-
-  useEffect(() => {
-    if (!effectiveCertificateLogoUrl) {
-      setPreparedLogoUrl(undefined);
-      return;
-    }
-    setPreparedLogoUrl(effectiveCertificateLogoUrl);
-    let active = true;
-    void loadImageElement(effectiveCertificateLogoUrl).then((img) => {
-      if (!active || !img || img.naturalWidth === 0) return;
-      try {
-        const prepared = prepareTransparentCertificateLogoCanvas(img);
-        setPreparedLogoUrl(prepared.toDataURL('image/png'));
-      } catch {
-        setPreparedLogoUrl(effectiveCertificateLogoUrl);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [effectiveCertificateLogoUrl]);
-
-  useEffect(() => {
-    if (!customSealTemplateUrl || !certificateLogoDataUrl) {
-      setCleanedCustomTemplateUrl(null);
-      return;
-    }
-    let active = true;
-    void loadImageElement(customSealTemplateUrl).then((img) => {
-      if (!active || !img || img.naturalWidth === 0) return;
-      try {
-        const cleaned = prepareCustomSealTemplateWithoutAope(img);
-        setCleanedCustomTemplateUrl(cleaned.toDataURL('image/png'));
-      } catch {
-        setCleanedCustomTemplateUrl(null);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [customSealTemplateUrl, certificateLogoDataUrl]);
-
   const orderedStages = useMemo(
     () => [...stages].sort((a, b) => a.stageNumber - b.stageNumber),
     [stages]
@@ -287,6 +253,32 @@ export function CertificateGeneratorCard({
   const effectiveStageFilterId = lockedStageId ?? stageFilterId;
 
   const qualifyingRecords: QualifyingRecord[] = useMemo(() => {
+    if (effectiveStageFilterId === GENERAL_TOP60_FILTER_ID && !lockedStageId) {
+      const generalRows = computeTop60Ranking(orderedStages, entries, birds, {
+        scoringPositions: Math.max(60, scoringPositions),
+        minPart1ToScore,
+      });
+      const concludedStagesCount = countConcludedStages(
+        orderedStages,
+        entries,
+        minPart1ToScore
+      );
+      return generalRows
+        .filter((row) => row.position >= 1 && row.position <= clampedMaxPosition)
+        .map((row) => ({
+          key: `${GENERAL_TOP60_FILTER_ID}::${row.bird.id}`,
+          isGeneralRanking: true,
+          bird: row.bird,
+          stakeNumber: '',
+          position: row.position,
+          points: row.totalPoints,
+          part1Songs: row.totalPart1Songs,
+          part2Songs: row.totalPart2Songs,
+          stagesDisputed: row.stagesDisputed,
+          concludedStagesCount,
+        }));
+    }
+
     const targetStages =
       effectiveStageFilterId === 'all'
         ? orderedStages
@@ -316,14 +308,17 @@ export function CertificateGeneratorCard({
     }
 
     return list.sort((a, b) => {
-      if (a.stage.stageNumber !== b.stage.stageNumber) {
-        return b.stage.stageNumber - a.stage.stageNumber;
+      const stageA = a.stage?.stageNumber ?? 0;
+      const stageB = b.stage?.stageNumber ?? 0;
+      if (stageA !== stageB) {
+        return stageB - stageA;
       }
       return a.position - b.position;
     });
   }, [
     orderedStages,
     effectiveStageFilterId,
+    lockedStageId,
     entries,
     birds,
     clampedMaxPosition,
@@ -347,16 +342,76 @@ export function CertificateGeneratorCard({
   );
 
   const themeTargetStage = useMemo(() => {
-    if (activeRecord) return activeRecord.stage;
+    if (effectiveStageFilterId === GENERAL_TOP60_FILTER_ID) return null;
+    if (activeRecord?.stage) return activeRecord.stage;
     if (effectiveStageFilterId !== 'all') {
       return orderedStages.find((s) => s.id === effectiveStageFilterId) ?? null;
     }
     return orderedStages[0] ?? null;
   }, [activeRecord, effectiveStageFilterId, orderedStages]);
 
+  const effectiveCertificateLogoUrl = resolveCertificateLogoUrl({
+    championshipName,
+    modality,
+    stageName: themeTargetStage?.name,
+    stageLogoDataUrl: themeTargetStage?.logoDataUrl,
+    eventLogoDataUrl,
+    certificateLogoDataUrl,
+  });
+
+  const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | undefined>(
+    effectiveCertificateLogoUrl
+  );
+  const [cleanedCustomTemplateUrl, setCleanedCustomTemplateUrl] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (!effectiveCertificateLogoUrl) {
+      setPreparedLogoUrl(undefined);
+      return;
+    }
+    setPreparedLogoUrl(effectiveCertificateLogoUrl);
+    let active = true;
+    void loadImageElement(effectiveCertificateLogoUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const prepared = prepareTransparentCertificateLogoCanvas(img);
+        setPreparedLogoUrl(prepared.toDataURL('image/png'));
+      } catch {
+        setPreparedLogoUrl(effectiveCertificateLogoUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [effectiveCertificateLogoUrl]);
+
+  useEffect(() => {
+    if (!customSealTemplateUrl || !effectiveCertificateLogoUrl) {
+      setCleanedCustomTemplateUrl(null);
+      return;
+    }
+    let active = true;
+    void loadImageElement(customSealTemplateUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const cleaned = prepareCustomSealTemplateWithoutAope(img);
+        setCleanedCustomTemplateUrl(cleaned.toDataURL('image/png'));
+      } catch {
+        setCleanedCustomTemplateUrl(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [customSealTemplateUrl, effectiveCertificateLogoUrl]);
+
   const activeCertificateTheme = resolveEffectiveCertificateTheme(
     modality,
-    themeTargetStage?.certificateTheme,
+    effectiveStageFilterId === GENERAL_TOP60_FILTER_ID
+      ? generalCertificateTheme
+      : themeTargetStage?.certificateTheme,
     themeTargetStage?.name
   );
   const isDarkGoldTheme = activeCertificateTheme === 'dark_gold';
@@ -391,12 +446,44 @@ export function CertificateGeneratorCard({
       ? (preparedLogoUrl ?? effectiveCertificateLogoUrl)
       : undefined;
 
+  const activeStatementText = useMemo(() => {
+    if (!activeRecord) return '';
+    if (activeRecord.isGeneralRanking) {
+      return `participou do ${championshipName}.`;
+    }
+    return `participou do ${activeRecord.stage?.name ?? championshipName}.`;
+  }, [activeRecord, championshipName]);
+
+  const activeCardHeadingText = useMemo(() => {
+    if (!activeRecord) return '';
+    if (activeRecord.isGeneralRanking) {
+      return `Ranking Geral Anual · Temporada ${seasonYear}`;
+    }
+    const stage = activeRecord.stage;
+    if (!stage) return '';
+    return `Etapa ${String(stage.stageNumber).padStart(2, '0')} (${formatDatePtBr(
+      stage.date
+    )})${activeRecord.stakeNumber ? ` · Estaca ${activeRecord.stakeNumber}` : ''}`;
+  }, [activeRecord, seasonYear]);
+
+  const activeCardSublineText = useMemo(() => {
+    if (!activeRecord) return '';
+    if (activeRecord.isGeneralRanking) {
+      const concluded = activeRecord.concludedStagesCount ?? 0;
+      const disputed = activeRecord.stagesDisputed ?? 0;
+      return `${concluded} ${concluded === 1 ? 'etapa concluída' : 'etapas concluídas'} · ${disputed} ${
+        disputed === 1 ? 'participação' : 'participações'
+      }`;
+    }
+    return activeRecord.stage?.address ?? '';
+  }, [activeRecord]);
+
   const singleLineStageAddress = useMemo(
     () =>
-      activeRecord?.stage.address
-        ? normalizeSingleLineAddress(activeRecord.stage.address)
+      activeCardSublineText
+        ? normalizeSingleLineAddress(activeCardSublineText)
         : '',
-    [activeRecord?.stage.address]
+    [activeCardSublineText]
   );
 
   const customBirdFontPx = useMemo(() => {
@@ -473,7 +560,7 @@ export function CertificateGeneratorCard({
     if (!file) return;
     setLogoError(null);
     try {
-      const normalized = await normalizeUploadedLogo(file);
+      const normalized = await normalizeUploadedLogoFile(file);
       onUpdateCertificateLogo(normalized);
     } catch (err) {
       setLogoError(
@@ -488,6 +575,42 @@ export function CertificateGeneratorCard({
       hour: '2-digit',
       minute: '2-digit',
     })}`;
+    if (rec.isGeneralRanking) {
+      const concluded = rec.concludedStagesCount ?? 0;
+      const disputed = rec.stagesDisputed ?? 0;
+      return {
+        championshipName,
+        seasonYear,
+        modality,
+        birdName: rec.bird.name,
+        ownerName: rec.bird.ownerName,
+        isMember: rec.bird.isMember,
+        stageNumber: 0,
+        stageName: championshipName,
+        stageDateText: '',
+        stageAddress: `${concluded} ${
+          concluded === 1 ? 'etapa concluída' : 'etapas concluídas'
+        } · ${disputed} ${disputed === 1 ? 'participação' : 'participações'}`,
+        stakeNumber: '',
+        position: rec.position,
+        points: rec.points,
+        part1Songs: rec.part1Songs,
+        part2Songs: rec.part2Songs,
+        issuedAtText,
+        eventLogoDataUrl: resolveCertificateLogoUrl({
+          championshipName,
+          modality,
+          eventLogoDataUrl,
+          certificateLogoDataUrl,
+        }),
+        certificateTheme: generalCertificateTheme,
+        statementOverride: `participou do ${championshipName}.`,
+        cardHeadingOverride: `Ranking Geral Anual · Temporada ${seasonYear}`,
+        filenameSlugOverride: 'top-60-geral',
+      };
+    }
+
+    const stage = rec.stage!;
     return {
       championshipName,
       seasonYear,
@@ -495,18 +618,25 @@ export function CertificateGeneratorCard({
       birdName: rec.bird.name,
       ownerName: rec.bird.ownerName,
       isMember: rec.bird.isMember,
-      stageNumber: rec.stage.stageNumber,
-      stageName: rec.stage.name,
-      stageDateText: formatDatePtBr(rec.stage.date),
-      stageAddress: rec.stage.address,
+      stageNumber: stage.stageNumber,
+      stageName: stage.name,
+      stageDateText: formatDatePtBr(stage.date),
+      stageAddress: stage.address,
       stakeNumber: rec.stakeNumber,
       position: rec.position,
       points: rec.points,
       part1Songs: rec.part1Songs,
       part2Songs: rec.part2Songs,
       issuedAtText,
-      eventLogoDataUrl: effectiveCertificateLogoUrl,
-      certificateTheme: rec.stage.certificateTheme,
+      eventLogoDataUrl: resolveCertificateLogoUrl({
+        championshipName,
+        modality,
+        stageName: stage.name,
+        stageLogoDataUrl: stage.logoDataUrl,
+        eventLogoDataUrl,
+        certificateLogoDataUrl,
+      }),
+      certificateTheme: stage.certificateTheme,
     };
   };
 
@@ -608,6 +738,9 @@ export function CertificateGeneratorCard({
               className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
             >
               <option value="all">Qualquer etapa</option>
+              {isMataNorteChampionship && (
+                <option value={GENERAL_TOP60_FILTER_ID}>Top 60 Geral Anual</option>
+              )}
               {orderedStages.map((s) => (
                 <option key={s.id} value={s.id}>
                   Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name}
@@ -619,11 +752,14 @@ export function CertificateGeneratorCard({
 
         <div
           className={`col-span-2 ${
-            canEditLogo && onUpdateStageCertificateTheme && themeTargetStage
+            canEditLogo &&
+            ((onUpdateStageCertificateTheme && themeTargetStage) ||
+              effectiveStageFilterId === GENERAL_TOP60_FILTER_ID)
               ? 'sm:col-span-3'
               : canEditLogo
                 ? 'sm:col-span-5'
-                : onUpdateStageCertificateTheme && themeTargetStage
+                : (onUpdateStageCertificateTheme && themeTargetStage) ||
+                    effectiveStageFilterId === GENERAL_TOP60_FILTER_ID
                   ? 'sm:col-span-5'
                   : 'sm:col-span-8'
           }`}
@@ -632,7 +768,9 @@ export function CertificateGeneratorCard({
             htmlFor="cert-record-select"
             className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
-            Ave e Etapa Classificada
+            {effectiveStageFilterId === GENERAL_TOP60_FILTER_ID
+              ? 'Ave Classificada (Top 60)'
+              : 'Ave e Etapa Classificada'}
           </label>
           <select
             id="cert-record-select"
@@ -646,30 +784,40 @@ export function CertificateGeneratorCard({
             ) : (
               qualifyingRecords.map((rec) => (
                 <option key={rec.key} value={rec.key}>
-                  {rec.position}º Lugar · {rec.bird.name} · E{String(rec.stage.stageNumber).padStart(2, '0')} ({rec.points} pts)
+                  {rec.isGeneralRanking
+                    ? `${rec.position}º Lugar · ${rec.bird.name} · Top 60 Geral (${formatScoreValue(
+                        rec.part1Songs,
+                        modality
+                      )} / ${formatScoreValue(rec.part2Songs, modality)})`
+                    : `${rec.position}º Lugar · ${rec.bird.name} · E${String(
+                        rec.stage?.stageNumber ?? 0
+                      ).padStart(2, '0')} (${rec.points} pts)`}
                 </option>
               ))
             )}
           </select>
         </div>
 
-        {onUpdateStageCertificateTheme && themeTargetStage && (
+        {((onUpdateStageCertificateTheme && themeTargetStage) ||
+          effectiveStageFilterId === GENERAL_TOP60_FILTER_ID) && (
           <div className="col-span-2 sm:col-span-2">
             <label
               htmlFor="cert-theme-select"
               className="block text-[10px] font-semibold text-slate-600 mb-0.5"
             >
-              Estilo da Etapa
+              {themeTargetStage ? 'Estilo da Etapa' : 'Estilo do Certificado'}
             </label>
             <select
               id="cert-theme-select"
               value={activeCertificateTheme}
-              onChange={(e) =>
-                onUpdateStageCertificateTheme(
-                  themeTargetStage.id,
-                  e.target.value as StageCertificateTheme
-                )
-              }
+              onChange={(e) => {
+                const nextTheme = e.target.value as StageCertificateTheme;
+                if (themeTargetStage && onUpdateStageCertificateTheme) {
+                  onUpdateStageCertificateTheme(themeTargetStage.id, nextTheme);
+                } else {
+                  setGeneralCertificateTheme(nextTheme);
+                }
+              }}
               className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
             >
               <option value="dark_gold">Luxo Preto &amp; Dourado</option>
@@ -847,8 +995,7 @@ export function CertificateGeneratorCard({
                   style={{ top: 405, fontSize: '16.5px', lineHeight: '21px' }}
                   className="absolute left-[150px] w-[900px] italic text-[#e2e8f0]"
                 >
-                  participou da Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')}{' '}
-                  {activeRecord.stage.name}.
+                  {activeStatementText}
                 </p>
 
                 {/* Dark Frosted Glass Metrics Card with Gold Border & Corner Filigree */}
@@ -936,11 +1083,7 @@ export function CertificateGeneratorCard({
                   style={{ top: 474, fontSize: '16.5px' }}
                   className="absolute left-[114px] w-[972px] font-bold text-white leading-none"
                 >
-                  Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')} (
-                  {formatDatePtBr(activeRecord.stage.date)})
-                  {activeRecord.stakeNumber
-                    ? ` · Estaca ${activeRecord.stakeNumber}`
-                    : ''}
+                  {activeCardHeadingText}
                 </p>
 
                 {singleLineStageAddress && (
@@ -1106,7 +1249,7 @@ export function CertificateGeneratorCard({
               >
                 <img
                   src={
-                    certificateLogoDataUrl
+                    effectiveCertificateLogoUrl
                       ? (cleanedCustomTemplateUrl ?? customSealTemplateUrl)
                       : customSealTemplateUrl
                   }
@@ -1115,18 +1258,18 @@ export function CertificateGeneratorCard({
                   className="absolute inset-0 w-full h-full object-cover pointer-events-none"
                 />
 
-                {certificateLogoDataUrl && (
+                {effectiveCertificateLogoUrl && (
                   <div
                     style={{
                       left: 330,
-                      top: 28,
+                      top: 32,
                       width: 540,
-                      height: 162,
+                      height: 150,
                     }}
                     className="absolute flex items-center justify-center bg-transparent pointer-events-none"
                   >
                     <img
-                      src={preparedLogoUrl ?? certificateLogoDataUrl}
+                      src={preparedLogoUrl ?? effectiveCertificateLogoUrl}
                       alt="Logomarca do certificado"
                       className="max-w-full max-h-full object-contain bg-transparent"
                     />
@@ -1210,8 +1353,7 @@ export function CertificateGeneratorCard({
                   style={{ top: 405, fontSize: '16.5px', lineHeight: '21px' }}
                   className="absolute left-[150px] w-[900px] italic text-[#0f172a]"
                 >
-                  participou da Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')}{' '}
-                  {activeRecord.stage.name}.
+                  {activeStatementText}
                 </p>
 
                 {/* Frosted Glass Card Metadata */}
@@ -1219,11 +1361,7 @@ export function CertificateGeneratorCard({
                   style={{ top: 474, fontSize: '16.5px' }}
                   className="absolute left-[114px] w-[972px] font-bold text-[#0f172a] leading-none"
                 >
-                  Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')} (
-                  {formatDatePtBr(activeRecord.stage.date)})
-                  {activeRecord.stakeNumber
-                    ? ` · Estaca ${activeRecord.stakeNumber}`
-                    : ''}
+                  {activeCardHeadingText}
                 </p>
 
                 {singleLineStageAddress && (
@@ -1468,12 +1606,20 @@ export function CertificateGeneratorCard({
                 </div>
 
                 <p className="text-xs sm:text-sm text-slate-700 max-w-2xl mx-auto">
-                  participou da{' '}
-                  <strong className="text-slate-900">
-                    Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')}{' '}
-                    {activeRecord.stage.name}
-                  </strong>
-                  .
+                  {activeRecord.isGeneralRanking ? (
+                    <>
+                      participou do{' '}
+                      <strong className="text-slate-900">{championshipName}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      participou do{' '}
+                      <strong className="text-slate-900">
+                        {activeRecord.stage?.name}
+                      </strong>
+                      .
+                    </>
+                  )}
                 </p>
 
                 {/* Centered Semitransparent Metrics Card Matching Certificate Color with Soft Shadow */}
@@ -1489,11 +1635,7 @@ export function CertificateGeneratorCard({
                 >
                   <div className="space-y-0.5 min-w-0">
                     <p className="text-xs sm:text-sm font-bold text-slate-900">
-                      Etapa {String(activeRecord.stage.stageNumber).padStart(2, '0')} (
-                      {formatDatePtBr(activeRecord.stage.date)})
-                      {activeRecord.stakeNumber
-                        ? ` · Estaca ${activeRecord.stakeNumber}`
-                        : ''}
+                      {activeCardHeadingText}
                     </p>
                     {singleLineStageAddress && (
                       <p

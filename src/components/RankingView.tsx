@@ -6,9 +6,15 @@ import {
   Lock,
   Printer,
   Search,
+  Upload,
+  X,
 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
-const AOPE_TOP_REPORT_LOGO_URL = '/assets/aistudio/Logo.Cert_c1e8df76.png';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AOPE_OFFICIAL_LOGO_URL,
+  isMataNorteMegaTorneioStage,
+  resolveReportLogoUrl,
+} from '../utils/certificateExport';
 import type {
   Bird,
   BirdModality,
@@ -23,6 +29,7 @@ import {
   CANARIO_WATERMARK_URL,
   loadEnhancedWatermarkCanvas,
   loadImageElement,
+  normalizeUploadedLogoFile,
   prepareTransparentLogoCanvas,
 } from '../utils/reportCanvasHelpers';
 import { exportReportToExcel, exportReportToPng } from '../utils/reportExport';
@@ -30,6 +37,7 @@ import {
   calculateApprovalPercent,
   computeGeneralRanking,
   computeStageRanking,
+  computeTop60Ranking,
   countConcludedStages,
   filterByMemberStatus,
   formatDatePtBr,
@@ -56,7 +64,9 @@ interface RankingViewProps {
   entries: StageEntry[];
   eventLogoDataUrl?: string;
   certificateLogoDataUrl?: string;
+  rankingLogoDataUrl?: string;
   onUpdateCertificateLogo: (logoDataUrl: string | undefined) => void;
+  onUpdateRankingLogo?: (logoDataUrl: string | undefined) => void;
   onUpdateStageCertificateTheme?: (
     stageId: string,
     theme: StageCertificateTheme
@@ -64,7 +74,7 @@ interface RankingViewProps {
   onOpenStageTournament: (stageId: string) => void;
 }
 
-type ReportMode = 'general' | 'top' | 'stage';
+type ReportMode = 'general' | 'top' | 'top60' | 'stage';
 
 const FILTER_LABELS: Record<MemberFilter, string> = {
   all: 'Todos os competidores',
@@ -84,7 +94,9 @@ export function RankingView({
   entries,
   eventLogoDataUrl,
   certificateLogoDataUrl,
+  rankingLogoDataUrl,
   onUpdateCertificateLogo,
+  onUpdateRankingLogo,
   onUpdateStageCertificateTheme,
   onOpenStageTournament,
 }: RankingViewProps) {
@@ -97,49 +109,15 @@ export function RankingView({
   const isCanarioModality = modality === 'Canário-da-Terra';
 
   const [reportMode, setReportMode] = useState<ReportMode>('general');
+  const [top60Page, setTop60Page] = useState<1 | 2>(1);
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedBirdId, setExpandedBirdId] = useState<string | null>(null);
   const [canarioWatermarkUrl, setCanarioWatermarkUrl] = useState<string | null>(null);
-
-  const isAopeColeiro2026 = useMemo(() => {
-    if (modality !== 'Coleiro' || seasonYear !== 2026) return false;
-    const normalized = championshipName
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-    return normalized.includes('pernambucano') && normalized.includes('aope');
-  }, [championshipName, modality, seasonYear]);
-
-  const reportLogoDataUrl =
-    isAopeColeiro2026 && reportMode === 'top'
-      ? AOPE_TOP_REPORT_LOGO_URL
-      : (certificateLogoDataUrl ?? eventLogoDataUrl);
-
-  const [preparedReportLogoUrl, setPreparedReportLogoUrl] = useState<string | undefined>(
-    reportLogoDataUrl
-  );
-
-  useEffect(() => {
-    if (!reportLogoDataUrl) {
-      setPreparedReportLogoUrl(undefined);
-      return;
-    }
-    setPreparedReportLogoUrl(reportLogoDataUrl);
-    let active = true;
-    void loadImageElement(reportLogoDataUrl).then((img) => {
-      if (!active || !img || img.naturalWidth === 0) return;
-      try {
-        const prepared = prepareTransparentLogoCanvas(img);
-        setPreparedReportLogoUrl(prepared.toDataURL('image/png'));
-      } catch {
-        setPreparedReportLogoUrl(reportLogoDataUrl);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [reportLogoDataUrl]);
+  const [rankingLogoError, setRankingLogoError] = useState<string | null>(null);
+  const [exportingPng, setExportingPng] = useState(false);
+  const [pngExportError, setPngExportError] = useState<string | null>(null);
+  const rankingLogoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isCanarioModality) {
@@ -203,10 +181,90 @@ export function RankingView({
     }
   }, [orderedStages, selectedStageId]);
 
+  const isMataNorteChampionship = isMataNorteMegaTorneioStage(championshipName);
+  const mataNorteStage = useMemo(
+    () => orderedStages.find((s) => isMataNorteMegaTorneioStage(s.name)) ?? null,
+    [orderedStages]
+  );
+  const isTop60Enabled = isMataNorteChampionship || Boolean(mataNorteStage);
+
+  useEffect(() => {
+    if (!isTop60Enabled && reportMode === 'top60') {
+      setReportMode('general');
+    }
+  }, [isTop60Enabled, reportMode]);
+
   const activeStage = useMemo(() => {
     if (orderedStages.length === 0) return null;
     return orderedStages.find((s) => s.id === selectedStageId) ?? orderedStages[0];
   }, [orderedStages, selectedStageId]);
+
+  const top60TargetStage =
+    reportMode === 'top60' && !isMataNorteChampionship ? mataNorteStage : null;
+
+  const reportLogoDataUrl = resolveReportLogoUrl({
+    championshipName,
+    modality,
+    stageName:
+      reportMode === 'stage'
+        ? activeStage?.name
+        : top60TargetStage?.name,
+    stageLogoDataUrl:
+      reportMode === 'stage'
+        ? activeStage?.logoDataUrl
+        : top60TargetStage?.logoDataUrl,
+    rankingLogoDataUrl: reportMode === 'general' ? rankingLogoDataUrl : undefined,
+    eventLogoDataUrl,
+    certificateLogoDataUrl,
+  });
+
+  const canEditGeneralRankingLogo =
+    reportMode === 'general' && !readOnly && Boolean(onUpdateRankingLogo);
+
+  const handleGeneralRankingLogoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onUpdateRankingLogo) return;
+    setRankingLogoError(null);
+    try {
+      const normalized = await normalizeUploadedLogoFile(file, {
+        maxW: 800,
+        maxH: 400,
+      });
+      onUpdateRankingLogo(normalized);
+    } catch (err) {
+      setRankingLogoError(
+        err instanceof Error ? err.message : 'Não foi possível carregar a logomarca.'
+      );
+    }
+  };
+
+  const [preparedReportLogoUrl, setPreparedReportLogoUrl] = useState<string | undefined>(
+    reportLogoDataUrl
+  );
+
+  useEffect(() => {
+    if (!reportLogoDataUrl) {
+      setPreparedReportLogoUrl(undefined);
+      return;
+    }
+    setPreparedReportLogoUrl(reportLogoDataUrl);
+    let active = true;
+    void loadImageElement(reportLogoDataUrl).then((img) => {
+      if (!active || !img || img.naturalWidth === 0) return;
+      try {
+        const prepared = prepareTransparentLogoCanvas(img);
+        setPreparedReportLogoUrl(prepared.toDataURL('image/png'));
+      } catch {
+        setPreparedReportLogoUrl(reportLogoDataUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [reportLogoDataUrl]);
 
   const currentReportStage = useMemo(() => {
     if (orderedStages.length === 0) return null;
@@ -267,6 +325,62 @@ export function RankingView({
     [filteredGeneral, topLimit]
   );
 
+  const top60FullRanking = useMemo(() => {
+    if (!isTop60Enabled) return [];
+    const targetStages =
+      !isMataNorteChampionship && mataNorteStage ? [mataNorteStage] : orderedStages;
+    return computeTop60Ranking(targetStages, entries, birds, {
+      scoringPositions: Math.max(60, scoringPositions),
+      minPart1ToScore,
+    });
+  }, [
+    isTop60Enabled,
+    isMataNorteChampionship,
+    mataNorteStage,
+    orderedStages,
+    entries,
+    birds,
+    scoringPositions,
+    minPart1ToScore,
+  ]);
+
+  const top60Counts = useMemo(
+    () => ({
+      all: top60FullRanking.length,
+      members: top60FullRanking.filter((r) => r.bird.isMember).length,
+      nonMembers: top60FullRanking.filter((r) => !r.bird.isMember).length,
+    }),
+    [top60FullRanking]
+  );
+
+  const top60General = useMemo(() => {
+    if (!isTop60Enabled) return [];
+    const byMember = filterByMemberStatus(top60FullRanking, memberFilter);
+    const q = searchQuery.trim().toLowerCase();
+    const searched = q
+      ? byMember.filter(
+          (r) =>
+            r.bird.name.toLowerCase().includes(q) ||
+            r.bird.ownerName.toLowerCase().includes(q)
+        )
+      : byMember;
+    return searched.slice(0, 60).map((r) => ({
+      bird: r.bird,
+      position: r.position,
+      totalPart1Songs: r.totalPart1Songs,
+      totalPart2Songs: r.totalPart2Songs,
+    }));
+  }, [isTop60Enabled, top60FullRanking, memberFilter, searchQuery]);
+  const top60Page1 = useMemo(() => top60General.slice(0, 30), [top60General]);
+  const top60Page2 = useMemo(() => top60General.slice(30, 60), [top60General]);
+  const activeTop60Rows = top60Page === 2 ? top60Page2 : top60Page1;
+
+  useEffect(() => {
+    if (top60Page === 2 && top60Page2.length === 0) {
+      setTop60Page(1);
+    }
+  }, [top60Page, top60Page2.length]);
+
   const displayedGeneralRows =
     reportMode === 'top' ? topGeneral : filteredGeneral;
 
@@ -288,14 +402,16 @@ export function RankingView({
       hour: '2-digit',
       minute: '2-digit',
     })}`;
-  }, [reportMode, memberFilter, selectedStageId]);
+  }, [reportMode, memberFilter, selectedStageId, top60Page]);
 
   const reportTitle =
     reportMode === 'top'
       ? `Relatório dos ${topLimit} Primeiros Colocados no Geral`
-      : reportMode === 'general'
-        ? 'Ranking Geral Anual'
-        : 'Relatório Oficial por Etapa';
+      : reportMode === 'top60'
+        ? 'Top 60'
+        : reportMode === 'general'
+          ? 'Ranking Geral Anual'
+          : 'Relatório Oficial por Etapa';
 
   const buildEventExportData = () => {
     const issuedNow = new Date();
@@ -303,6 +419,101 @@ export function RankingView({
       hour: '2-digit',
       minute: '2-digit',
     })}`;
+
+    if (reportMode === 'top60') {
+      const part1ColLabel = isTimeModality
+        ? `Tempo ${part1Minutes}m`
+        : `Cantos ${part1Minutes}m`;
+      const part2ColLabel = isTimeModality
+        ? `Tempo ${part2Minutes}m`
+        : `Cantos ${part2Minutes}m`;
+
+      const metadataRows: (string | number)[][] = [
+        ['Evento', championshipName],
+        ['Modalidade', modality ?? 'Coleiro'],
+        ['Temporada', seasonYear],
+        ['Relatório', 'Top 60 (Sem Pontuação · Cantos 10m e 15m · 2 páginas de 30)'],
+        [
+          'Etapas do Campeonato',
+          `${stages.length} de ${plannedStages} (${concludedCount} concluída${concludedCount === 1 ? '' : 's'})`,
+        ],
+        ['Competidores no Relatório', top60General.length],
+        ['Filtro Aplicado', FILTER_LABELS[memberFilter]],
+        ['Emitido em', emittedLabel],
+      ];
+
+      const headers = ['Pos.', 'Ave', 'Proprietário', part1ColLabel, part2ColLabel];
+
+      const excelRows = top60General.map((r) => [
+        `${r.position}º`,
+        r.bird.name,
+        r.bird.ownerName,
+        formatScoreValue(r.totalPart1Songs, modality),
+        formatScoreValue(r.totalPart2Songs, modality),
+      ]);
+
+      const reportStage = !isMataNorteChampionship && mataNorteStage ? mataNorteStage : currentReportStage;
+      const currentStageHeaderLabel = reportStage
+        ? `${reportStage.stageNumber}ª ETAPA ${formatDatePtBr(reportStage.date)}`
+        : undefined;
+      const pageRangeLabel = top60Page === 1 ? '1º AO 30º' : '31º AO 60º';
+
+      return {
+        baseFilename: `relatorio-top-60-pagina-${top60Page}`,
+        sheetName: 'Top 60',
+        stageHighlight:
+          !isMataNorteChampionship && mataNorteStage
+            ? `${mataNorteStage.name.toUpperCase()} · TOP 60 · PÁG. ${top60Page}/2 (${pageRangeLabel})`
+            : `TOP 60 · PÁGINA ${top60Page}/2 (${pageRangeLabel})${
+                currentStageHeaderLabel ? ` · ${currentStageHeaderLabel}` : ''
+              }`,
+        stageLocation: reportStage?.address,
+        emittedLabel,
+        metadataRows,
+        headers,
+        excelRows,
+        pngColumns: [
+          { label: 'POS', width: 82, align: 'center' as const, emphasis: 'bold' as const },
+          { label: 'NOME DA AVE', width: 348, align: 'center' as const, emphasis: 'bold' as const },
+          { label: 'PROPRIETÁRIO', width: 410, align: 'center' as const },
+          {
+            label: isTimeModality ? `TEMPO ${part1Minutes}M` : `CANTOS ${part1Minutes}M`,
+            width: 140,
+            align: 'center' as const,
+          },
+          {
+            label: isTimeModality ? `TEMPO ${part2Minutes}M` : `CANTOS ${part2Minutes}M`,
+            width: 140,
+            align: 'center' as const,
+            emphasis: 'emerald' as const,
+          },
+        ],
+        pngRows: activeTop60Rows.map((r) => [
+          `${r.position}º`,
+          r.bird.name.toUpperCase(),
+          r.bird.ownerName.toUpperCase(),
+          formatScoreValue(r.totalPart1Songs, modality),
+          formatScoreValue(r.totalPart2Songs, modality),
+        ]),
+        infoBlocks: [
+          {
+            label: !isMataNorteChampionship && mataNorteStage ? 'Etapa' : 'Etapas',
+            value:
+              !isMataNorteChampionship && mataNorteStage
+                ? `${mataNorteStage.name} (${formatDatePtBr(mataNorteStage.date)})`
+                : `${stages.length} de ${plannedStages} (${concludedCount} concluída${concludedCount === 1 ? '' : 's'})`,
+          },
+          {
+            label: 'Competidores',
+            value: `${top60General.length} classificados · Página ${top60Page}/2 (${activeTop60Rows.length} aves)`,
+          },
+          {
+            label: 'Formato',
+            value: `Top 60 sem pontuação · ${part1ColLabel} e ${part2ColLabel} · 2 páginas de 30 participantes`,
+          },
+        ],
+      };
+    }
 
     if (reportMode === 'general' || reportMode === 'top') {
       const targetRows = reportMode === 'top' ? topGeneral : filteredGeneral;
@@ -507,22 +718,34 @@ export function RankingView({
 
   const handleExportPng = async () => {
     const data = buildEventExportData();
-    if (!data) return;
-    await exportReportToPng({
-      filename: `${data.baseFilename}.png`,
-      championshipName,
-      seasonYear,
-      modality,
-      reportTitle,
-      stageHighlight: data.stageHighlight,
-      stageLocation: data.stageLocation,
-      issuedAtText: data.emittedLabel,
-      filterLabel: FILTER_LABELS[memberFilter],
-      eventLogoDataUrl: reportLogoDataUrl,
-      infoBlocks: data.infoBlocks,
-      columns: data.pngColumns,
-      rows: data.pngRows,
-    });
+    if (!data || exportingPng) return;
+    setPngExportError(null);
+    setExportingPng(true);
+    try {
+      await exportReportToPng({
+        filename: `${data.baseFilename}.png`,
+        championshipName,
+        seasonYear,
+        modality,
+        reportTitle,
+        stageHighlight: data.stageHighlight,
+        stageLocation: data.stageLocation,
+        issuedAtText: data.emittedLabel,
+        filterLabel: FILTER_LABELS[memberFilter],
+        eventLogoDataUrl: reportLogoDataUrl,
+        infoBlocks: data.infoBlocks,
+        columns: data.pngColumns,
+        rows: data.pngRows,
+      });
+    } catch (err) {
+      setPngExportError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar o relatório em PNG.'
+      );
+    } finally {
+      setExportingPng(false);
+    }
   };
 
   return (
@@ -562,7 +785,11 @@ export function RankingView({
           </p>
         </div>
 
-        <div className="grid grid-cols-3 sm:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 w-full sm:w-auto self-start shrink-0">
+        <div
+          className={`${
+            isTop60Enabled ? 'grid-cols-2' : 'grid-cols-3'
+          } grid sm:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 w-full sm:w-auto self-start shrink-0`}
+        >
           <button
             type="button"
             onClick={() => setReportMode('general')}
@@ -585,6 +812,19 @@ export function RankingView({
           >
             Top {topLimit} Geral
           </button>
+          {isTop60Enabled && (
+            <button
+              type="button"
+              onClick={() => setReportMode('top60')}
+              className={`min-h-[32px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                reportMode === 'top60'
+                  ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Top 60
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setReportMode('stage')}
@@ -642,7 +882,13 @@ export function RankingView({
             <MemberFilterControl
               value={memberFilter}
               onChange={setMemberFilter}
-              counts={reportMode === 'stage' ? stageCounts : generalCounts}
+              counts={
+                reportMode === 'stage'
+                  ? stageCounts
+                  : reportMode === 'top60'
+                    ? top60Counts
+                    : generalCounts
+              }
             />
 
             <div className="inline-flex items-center gap-1.5 self-end sm:self-auto shrink-0">
@@ -650,14 +896,23 @@ export function RankingView({
                 type="button"
                 onClick={() => void handleExportPng()}
                 disabled={
-                  reportMode === 'stage'
+                  exportingPng ||
+                  (reportMode === 'stage'
                     ? filteredStage.length === 0
-                    : displayedGeneralRows.length === 0
+                    : reportMode === 'top60'
+                      ? activeTop60Rows.length === 0
+                      : displayedGeneralRows.length === 0)
                 }
                 className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ImageDown className="w-3.5 h-3.5 text-emerald-700" />
-                <span>PNG</span>
+                <span>
+                  {exportingPng
+                    ? 'Gerando PNG...'
+                    : reportMode === 'top60'
+                      ? `PNG (Pág. ${top60Page})`
+                      : 'PNG'}
+                </span>
               </button>
 
               <button
@@ -666,7 +921,9 @@ export function RankingView({
                 disabled={
                   reportMode === 'stage'
                     ? filteredStage.length === 0
-                    : displayedGeneralRows.length === 0
+                    : reportMode === 'top60'
+                      ? top60General.length === 0
+                      : displayedGeneralRows.length === 0
                 }
                 className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -680,7 +937,9 @@ export function RankingView({
                 disabled={
                   reportMode === 'stage'
                     ? filteredStage.length === 0
-                    : displayedGeneralRows.length === 0
+                    : reportMode === 'top60'
+                      ? top60General.length === 0
+                      : displayedGeneralRows.length === 0
                 }
                 aria-label="Imprimir relatório"
                 className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -691,25 +950,79 @@ export function RankingView({
             </div>
           </div>
         </div>
+        {pngExportError && (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
+            <span>{pngExportError}</span>
+            <button
+              type="button"
+              onClick={() => setPngExportError(null)}
+              aria-label="Fechar aviso"
+              className="p-0.5 text-red-700 hover:text-red-900 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Official Event Header Present in ALL Reports */}
       <section
         aria-label="Cabeçalho com informações do evento"
-        className="bg-white border border-slate-200 rounded-xl p-3 space-y-2"
+        className={`bg-white border border-slate-200 rounded-xl p-3 space-y-2 ${
+          reportMode === 'top60' ? 'print:hidden' : ''
+        }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
-            {reportLogoDataUrl && (
-              <img
-                src={preparedReportLogoUrl ?? reportLogoDataUrl}
-                alt={`Logotipo ${championshipName}`}
-                className={
-                  isAopeColeiro2026 && reportMode === 'top'
-                    ? 'w-16 h-12 sm:w-24 sm:h-14 object-contain bg-transparent shrink-0'
-                    : 'w-12 h-12 sm:w-16 sm:h-16 object-contain bg-transparent shrink-0'
-                }
-              />
+            {(reportLogoDataUrl || canEditGeneralRankingLogo) && (
+              <div className="flex flex-col items-center gap-1 shrink-0">
+                {reportLogoDataUrl && (
+                  <img
+                    src={preparedReportLogoUrl ?? reportLogoDataUrl}
+                    alt={`Logotipo ${championshipName}`}
+                    className={
+                      reportLogoDataUrl === AOPE_OFFICIAL_LOGO_URL ||
+                      (reportMode === 'general' && Boolean(rankingLogoDataUrl))
+                        ? 'w-16 h-12 sm:w-24 sm:h-14 object-contain bg-transparent shrink-0'
+                        : 'w-12 h-12 sm:w-16 sm:h-16 object-contain bg-transparent shrink-0'
+                    }
+                  />
+                )}
+                {canEditGeneralRankingLogo && onUpdateRankingLogo && (
+                  <div className="flex items-center gap-1 print:hidden">
+                    <input
+                      ref={rankingLogoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleGeneralRankingLogoChange(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => rankingLogoInputRef.current?.click()}
+                      title="Colocar ou trocar logomarca do Ranking Geral Anual"
+                      className="px-1.5 py-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md cursor-pointer"
+                    >
+                      <Upload className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
+                      <span>{rankingLogoDataUrl ? 'Trocar' : 'Logo'}</span>
+                    </button>
+                    {rankingLogoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateRankingLogo(undefined);
+                          setRankingLogoError(null);
+                        }}
+                        aria-label="Restaurar logomarca padrão do Ranking Geral Anual"
+                        title="Restaurar logomarca padrão do Ranking Geral Anual"
+                        className="p-0.5 inline-flex items-center justify-center text-slate-500 hover:text-red-700 hover:bg-red-50 border border-slate-200 rounded-md cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             <div className="min-w-0">
               <p
@@ -738,6 +1051,11 @@ export function RankingView({
             <p className="font-medium text-slate-700">{FILTER_LABELS[memberFilter]}</p>
           </div>
         </div>
+        {rankingLogoError && reportMode === 'general' && (
+          <p className="text-[11px] font-medium text-red-700 print:hidden">
+            {rankingLogoError}
+          </p>
+        )}
 
         {reportMode === 'stage' && activeStage ? (
           <div
@@ -779,6 +1097,68 @@ export function RankingView({
                   Editar estacas e contagens
                 </button>
               )}
+            </div>
+          </div>
+        ) : reportMode === 'top60' ? (
+          <div
+            className={`grid grid-cols-2 lg:grid-cols-4 gap-1.5 text-xs ${
+              isCanarioModality ? 'print:text-sm' : ''
+            }`}
+          >
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
+                {!isMataNorteChampionship && mataNorteStage ? 'Etapa Top 60' : 'Etapas do Campeonato'}
+              </p>
+              <p className="mt-0.5 font-mono tabular-nums font-bold text-slate-900 truncate">
+                {!isMataNorteChampionship && mataNorteStage
+                  ? `${mataNorteStage.name} (${formatDatePtBr(mataNorteStage.date)})`
+                  : `${stages.length} de ${plannedStages} (${concludedCount} concluída${
+                      concludedCount === 1 ? '' : 's'
+                    })`}
+              </p>
+            </div>
+
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
+                Competidores no Top 60
+              </p>
+              <p className="mt-0.5 font-mono tabular-nums font-bold text-slate-900">
+                {top60General.length} classificados (30 por página)
+              </p>
+            </div>
+
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
+                Divisão das Páginas
+              </p>
+              <p className="mt-0.5 font-medium text-slate-800">
+                Página 1 (1º ao 30º) · Página 2 (31º ao 60º)
+              </p>
+            </div>
+
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
+                Página Selecionada
+              </p>
+              <p className="mt-0.5 font-mono tabular-nums font-bold text-emerald-800">
+                Página {top60Page} de 2 ({activeTop60Rows.length} aves · sem pontuação)
+              </p>
             </div>
           </div>
         ) : (
@@ -846,7 +1226,264 @@ export function RankingView({
       </section>
 
       {/* Report Content */}
-      {reportMode === 'general' || reportMode === 'top' ? (
+      {reportMode === 'top60' ? (
+        top60General.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center">
+            <p className="text-sm text-slate-600">
+              Nenhuma ave encontrada para o Top 60 com os filtros atuais.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Screen 2-Page Switcher & Table (30 participants per page, no points) */}
+            <div className="space-y-2.5 print:hidden">
+              <div className="bg-white border border-slate-200 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-xs text-slate-600">
+                  <span className="font-semibold text-slate-900">
+                    Top 60 sem pontuação
+                  </span>{' '}
+                  · {isTimeModality ? `Tempo ${part1Minutes}m e ${part2Minutes}m` : `Cantos ${part1Minutes}m e ${part2Minutes}m`} · Dividido em 2 páginas com 30 participantes cada
+                </div>
+                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setTop60Page(1)}
+                    className={`min-h-[32px] px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      top60Page === 1
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 font-medium'
+                    }`}
+                  >
+                    Página 1 · 1º ao 30º ({top60Page1.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTop60Page(2)}
+                    disabled={top60Page2.length === 0}
+                    className={`min-h-[32px] px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      top60Page === 2
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 font-medium'
+                    }`}
+                  >
+                    Página 2 · 31º ao 60º ({top60Page2.length})
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                        <th className="py-2 px-3 w-20">Pos.</th>
+                        <th className="py-2 px-3">Nome da Ave</th>
+                        <th className="py-2 px-3">Proprietário</th>
+                        <th className="py-2 px-3 text-right whitespace-nowrap">
+                          {isTimeModality ? `Tempo ${part1Minutes}m` : `Cantos ${part1Minutes}m`}
+                        </th>
+                        <th className="py-2 px-3 text-right whitespace-nowrap">
+                          {isTimeModality ? `Tempo ${part2Minutes}m` : `Cantos ${part2Minutes}m`}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                      {activeTop60Rows.map((row, idx) => (
+                        <tr
+                          key={row.bird.id}
+                          className="hover:bg-slate-50/80 transition-colors"
+                        >
+                          <td className="py-1.5 px-3 font-mono tabular-nums font-bold text-slate-900">
+                            {row.position}º
+                            {memberFilter !== 'all' && (
+                              <span className="ml-1 text-[11px] font-normal text-slate-400">
+                                (#{(top60Page - 1) * 30 + idx + 1})
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 px-3 font-semibold text-slate-900">
+                            {row.bird.name}
+                          </td>
+                          <td className="py-1.5 px-3 text-slate-700">
+                            {row.bird.ownerName}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                            {formatScoreValue(row.totalPart1Songs, modality)}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                            {formatScoreValue(row.totalPart2Songs, modality)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <ul className="sm:hidden divide-y divide-slate-100">
+                  {activeTop60Rows.map((row, idx) => (
+                    <li
+                      key={row.bird.id}
+                      className="px-3 py-2 space-y-1"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-2 min-w-0">
+                          <span className="font-mono tabular-nums text-sm font-bold text-slate-900 shrink-0">
+                            {row.position}º
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-display text-xs font-bold text-slate-900 truncate">
+                              {row.bird.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {row.bird.ownerName}
+                            </p>
+                          </div>
+                        </div>
+                        {memberFilter !== 'all' && (
+                          <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
+                            #{(top60Page - 1) * 30 + idx + 1}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-600">
+                        <span>
+                          {part1Minutes}m:{' '}
+                          <strong className="font-mono tabular-nums text-slate-800">
+                            {formatScoreValue(row.totalPart1Songs, modality)}
+                          </strong>
+                        </span>
+                        <span>
+                          {part2Minutes}m:{' '}
+                          <strong className="font-mono tabular-nums text-slate-900">
+                            {formatScoreValue(row.totalPart2Songs, modality)}
+                          </strong>
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Dedicated 2-Page Print Layout for Top 60 (Page 1: 1º-30º, Page 2: 31º-60º) */}
+            <div className="hidden print:block space-y-6">
+              {[
+                {
+                  pageNum: 1,
+                  rangeLabel: '1º ao 30º',
+                  rows: top60Page1,
+                  offset: 0,
+                },
+                ...(top60Page2.length > 0
+                  ? [
+                      {
+                        pageNum: 2,
+                        rangeLabel: '31º ao 60º',
+                        rows: top60Page2,
+                        offset: 30,
+                      },
+                    ]
+                  : []),
+              ].map((pageBlock) => (
+                <div
+                  key={pageBlock.pageNum}
+                  className={
+                    pageBlock.pageNum > 1
+                      ? 'print:break-before-page space-y-2.5'
+                      : 'space-y-2.5'
+                  }
+                >
+                  <section className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {reportLogoDataUrl && (
+                          <img
+                            src={preparedReportLogoUrl ?? reportLogoDataUrl}
+                            alt={`Logotipo ${championshipName}`}
+                            className={
+                              reportLogoDataUrl === AOPE_OFFICIAL_LOGO_URL
+                                ? 'w-20 h-14 object-contain bg-transparent shrink-0'
+                                : 'w-14 h-14 object-contain bg-transparent shrink-0'
+                            }
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 truncate">
+                            {!isMataNorteChampionship && mataNorteStage
+                              ? `${mataNorteStage.name} · `
+                              : ''}
+                            {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
+                          </p>
+                          <h2 className="font-display text-lg font-bold text-slate-900 leading-tight">
+                            Top 60 · Página {pageBlock.pageNum} de{' '}
+                            {top60Page2.length > 0 ? 2 : 1} ({pageBlock.rangeLabel})
+                          </h2>
+                        </div>
+                      </div>
+                      <div className="text-right text-xs text-slate-500 shrink-0">
+                        <p className="font-mono tabular-nums">Emissão: {issuedAtText}</p>
+                        <p className="font-medium text-slate-700">{FILTER_LABELS[memberFilter]}</p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <div className="relative bg-white border border-slate-200 rounded-xl overflow-visible">
+                    {isCanarioModality && canarioWatermarkUrl && (
+                      <img
+                        src={canarioWatermarkUrl}
+                        alt=""
+                        aria-hidden="true"
+                        className="print-color-exact pointer-events-none select-none absolute inset-0 m-auto w-[72%] max-w-[460px] max-h-[88%] object-contain opacity-[0.30]"
+                      />
+                    )}
+                    <table className="relative z-10 w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold text-slate-700">
+                          <th className="py-2 px-3 w-20">Pos.</th>
+                          <th className="py-2 px-3">Nome da Ave</th>
+                          <th className="py-2 px-3">Proprietário</th>
+                          <th className="py-2 px-3 text-right whitespace-nowrap">
+                            {isTimeModality ? `Tempo ${part1Minutes}m` : `Cantos ${part1Minutes}m`}
+                          </th>
+                          <th className="py-2 px-3 text-right whitespace-nowrap">
+                            {isTimeModality ? `Tempo ${part2Minutes}m` : `Cantos ${part2Minutes}m`}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 text-sm">
+                        {pageBlock.rows.map((row, idx) => (
+                          <tr key={row.bird.id}>
+                            <td className="py-1.5 px-3 font-mono tabular-nums font-bold text-slate-900">
+                              {row.position}º
+                              {memberFilter !== 'all' && (
+                                <span className="ml-1 text-xs font-normal text-slate-400">
+                                  (#{pageBlock.offset + idx + 1})
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-3 font-semibold text-slate-900">
+                              {row.bird.name}
+                            </td>
+                            <td className="py-1.5 px-3 text-slate-700">
+                              {row.bird.ownerName}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                              {formatScoreValue(row.totalPart1Songs, modality)}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                              {formatScoreValue(row.totalPart2Songs, modality)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )
+      ) : reportMode === 'general' || reportMode === 'top' ? (
         displayedGeneralRows.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center">
             <p className="text-sm text-slate-600">
@@ -1352,6 +1989,13 @@ export function RankingView({
         readOnly={readOnly}
         scoringPositions={scoringPositions}
         minPart1ToScore={minPart1ToScore}
+        preferredStageFilterId={
+          reportMode === 'top60' && isTop60Enabled
+            ? !isMataNorteChampionship && mataNorteStage
+              ? mataNorteStage.id
+              : '__general_top60__'
+            : undefined
+        }
       />
     </div>
   );

@@ -447,6 +447,116 @@ export function computeGeneralRanking(
   }));
 }
 
+export function computeTop60Ranking(
+  stages: Stage[],
+  entries: StageEntry[],
+  birds: Bird[],
+  options?: { scoringPositions?: number; minPart1ToScore?: number }
+): GeneralRankingRow[] {
+  const scoringPositions = options?.scoringPositions ?? 30;
+  const minPart1ToScore = options?.minPart1ToScore ?? 1;
+  const orderedStages = [...stages].sort((a, b) => a.stageNumber - b.stageNumber);
+
+  if (orderedStages.length === 1) {
+    const singleStage = orderedStages[0];
+    const stageRanked = computeStageRanking(singleStage, entries, birds, {
+      scoringPositions,
+      minPart1ToScore,
+    }).filter((r) => r.entry.part1Songs >= minPart1ToScore);
+
+    return stageRanked.map((r) => ({
+      bird: r.bird,
+      position: r.position,
+      totalPoints: r.points,
+      stagesDisputed: 1,
+      totalPart1Songs: r.entry.part1Songs,
+      totalPart2Songs: r.entry.part2Songs,
+      totalSongs: r.entry.part1Songs + r.entry.part2Songs,
+      stageBreakdowns: [
+        {
+          stageId: singleStage.id,
+          stageNumber: singleStage.stageNumber,
+          stageName: singleStage.name,
+          date: singleStage.date,
+          position: r.position,
+          points: r.points,
+          part1Songs: r.entry.part1Songs,
+          part2Songs: r.entry.part2Songs,
+        },
+      ],
+    }));
+  }
+
+  const stageBreakdownsByBird = new Map<string, BirdStageBreakdown[]>();
+  for (const bird of birds) {
+    stageBreakdownsByBird.set(bird.id, []);
+  }
+
+  for (const stage of orderedStages) {
+    const ranked = computeStageRanking(stage, entries, birds, {
+      scoringPositions,
+      minPart1ToScore,
+    });
+    for (const item of ranked) {
+      if (item.entry.part1Songs < minPart1ToScore) continue;
+      const list = stageBreakdownsByBird.get(item.bird.id);
+      if (list) {
+        list.push({
+          stageId: stage.id,
+          stageNumber: stage.stageNumber,
+          stageName: stage.name,
+          date: stage.date,
+          position: item.position,
+          points: item.points,
+          part1Songs: item.entry.part1Songs,
+          part2Songs: item.entry.part2Songs,
+        });
+      }
+    }
+  }
+
+  const rows: Omit<GeneralRankingRow, 'position'>[] = [];
+  for (const bird of birds) {
+    const breakdowns = stageBreakdownsByBird.get(bird.id) ?? [];
+    if (breakdowns.length === 0) continue;
+    const totalPoints = breakdowns.reduce((acc, b) => acc + b.points, 0);
+    const totalPart1Songs = breakdowns.reduce((acc, b) => acc + b.part1Songs, 0);
+    const totalPart2Songs = breakdowns.reduce((acc, b) => acc + b.part2Songs, 0);
+    rows.push({
+      bird,
+      totalPoints,
+      stagesDisputed: breakdowns.length,
+      totalPart1Songs,
+      totalPart2Songs,
+      totalSongs: totalPart1Songs + totalPart2Songs,
+      stageBreakdowns: breakdowns,
+    });
+  }
+
+  rows.sort((a, b) => {
+    // 1º Critério (1º ao 60º): Maior cantada nos 15 minutos (2ª parte)
+    if (b.totalPart2Songs !== a.totalPart2Songs) {
+      return b.totalPart2Songs - a.totalPart2Songs;
+    }
+    // Critério de desempate: Maior cantada nos 10 minutos (1ª parte)
+    if (b.totalPart1Songs !== a.totalPart1Songs) {
+      return b.totalPart1Songs - a.totalPart1Songs;
+    }
+    if (b.totalPoints !== a.totalPoints) {
+      return b.totalPoints - a.totalPoints;
+    }
+    if (b.stagesDisputed !== a.stagesDisputed) {
+      return b.stagesDisputed - a.stagesDisputed;
+    }
+    return a.bird.name.localeCompare(b.bird.name, 'pt-BR');
+  });
+
+  return rows.map((row, idx) => ({
+    ...row,
+    position: idx + 1,
+  }));
+}
+
 function escapeCsvCell(value: string | number): string {
   const str = String(value);
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {

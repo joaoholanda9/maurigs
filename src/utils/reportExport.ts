@@ -5,6 +5,8 @@ import { renderCanarioPosterPng } from './canarioReportLayout';
 import { renderColeiroPosterPng } from './coleiroReportLayout';
 import { renderTrincaPosterPng } from './trincaReportLayout';
 import {
+  computeSafeCanvasScale,
+  downloadCanvasAsPng,
   drawAutoFittedCellText,
   drawHighlightedAutoSizedLine,
   drawTwoLineHeaderText,
@@ -106,24 +108,28 @@ async function loadTransparentWatermarkCanvas(
   const octx = offscreen.getContext('2d');
   if (!octx) return null;
 
-  octx.drawImage(img, 0, 0);
-  const imageData = octx.getImageData(0, 0, offscreen.width, offscreen.height);
-  const data = imageData.data;
+  try {
+    octx.drawImage(img, 0, 0);
+    const imageData = octx.getImageData(0, 0, offscreen.width, offscreen.height);
+    const data = imageData.data;
 
-  for (let i = 0; i < data.length; i += 4) {
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
-    const maxC = Math.max(r, g, b);
-    if (maxC <= 12) {
-      data[i + 3] = 0;
-    } else if (maxC < 52) {
-      data[i + 3] = Math.round(((maxC - 12) / 40) * data[i + 3]);
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const maxC = Math.max(r, g, b);
+      if (maxC <= 12) {
+        data[i + 3] = 0;
+      } else if (maxC < 52) {
+        data[i + 3] = Math.round(((maxC - 12) / 40) * data[i + 3]);
+      }
     }
-  }
 
-  octx.putImageData(imageData, 0, 0);
-  return offscreen;
+    octx.putImageData(imageData, 0, 0);
+    return offscreen;
+  } catch {
+    return null;
+  }
 }
 
 function drawRoundedRect(
@@ -608,10 +614,10 @@ export async function exportReportToPng({
       footerHeight +
       outerMargin;
 
-    const scale = 3;
+    const scale = computeSafeCanvasScale(width, height, 3);
     const canvas = document.createElement('canvas');
-    canvas.width = width * scale;
-    canvas.height = height * scale;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
 
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -1002,13 +1008,16 @@ export async function exportReportToPng({
     // 7. Table Data Rows (Top 3 Podium Cards: Gold, Silver, Bronze + Translucent Cyan Glass Cells)
     let rowY = tableTop + tableHeaderHeight + 6;
     rows.forEach((row, rIdx) => {
-      const isScoredRow = String(row[0] ?? '').trim() !== '—';
+      const posStr = String(row[0] ?? '').trim();
+      const isScoredRow = posStr !== '—';
+      const posMatch = posStr.match(/^(\d+)/);
+      const posNum = posMatch ? Number.parseInt(posMatch[1], 10) : null;
       const podiumTier: 'gold' | 'silver' | 'bronze' | null =
-        isScoredRow && rIdx === 0
+        isScoredRow && posNum === 1
           ? 'gold'
-          : isScoredRow && rIdx === 1
+          : isScoredRow && posNum === 2
             ? 'silver'
-            : isScoredRow && rIdx === 2
+            : isScoredRow && posNum === 3
               ? 'bronze'
               : null;
       let cellX = paddingX;
@@ -1219,23 +1228,6 @@ export async function exportReportToPng({
     );
     ctx.restore();
 
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('Não foi possível gerar a imagem PNG.'));
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute(
-        'download',
-        filename.endsWith('.png') ? filename : `${filename}.png`
-      );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      resolve();
-    }, 'image/png');
+    void downloadCanvasAsPng(canvas, filename).then(resolve, reject);
   });
 }

@@ -776,3 +776,172 @@ export function drawTwoLineHeaderText(
   drawSingleLine(lineA, y1);
   drawSingleLine(lineB, y1 + lineGap);
 }
+
+export function normalizeUploadedLogoFile(
+  file: File,
+  options?: { maxW?: number; maxH?: number }
+): Promise<string> {
+  const maxW = options?.maxW ?? 1000;
+  const maxH = options?.maxH ?? 500;
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Falha ao ler a imagem.'));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) {
+        reject(new Error('Arquivo vazio.'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagem não suportado.'));
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const transparentCanvas = prepareTransparentLogoCanvas(canvas);
+        resolve(transparentCanvas.toDataURL('image/png'));
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const MAX_SAFE_CANVAS_AREA = 14_500_000;
+const MAX_SAFE_CANVAS_WIDTH = 4096;
+const MAX_SAFE_CANVAS_HEIGHT = 16000;
+
+export function computeSafeCanvasScale(
+  logicalWidth: number,
+  logicalHeight: number,
+  preferredScale: number
+): number {
+  const safeW = Math.max(1, logicalWidth);
+  const safeH = Math.max(1, logicalHeight);
+  const byArea = Math.sqrt(MAX_SAFE_CANVAS_AREA / (safeW * safeH));
+  const byWidth = MAX_SAFE_CANVAS_WIDTH / safeW;
+  const byHeight = MAX_SAFE_CANVAS_HEIGHT / safeH;
+  const capped = Math.min(preferredScale, byArea, byWidth, byHeight);
+  return Math.max(0.5, Math.floor(capped * 100) / 100);
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const mimeMatch = header.match(/data:([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+    const binary = atob(dataUrl.slice(commaIdx + 1));
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+function canvasToPngBlob(targetCanvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const tryDataUrlFallback = () => {
+      try {
+        const dataUrl = targetCanvas.toDataURL('image/png');
+        resolve(dataUrlToBlob(dataUrl));
+      } catch {
+        resolve(null);
+      }
+    };
+
+    if (typeof targetCanvas.toBlob !== 'function') {
+      tryDataUrlFallback();
+      return;
+    }
+
+    try {
+      targetCanvas.toBlob((blob) => {
+        if (blob && blob.size > 0) {
+          resolve(blob);
+        } else {
+          tryDataUrlFallback();
+        }
+      }, 'image/png');
+    } catch {
+      tryDataUrlFallback();
+    }
+  });
+}
+
+function sanitizePngFilename(filename: string): string {
+  const cleaned = filename
+    .trim()
+    .replace(/[/\\?%*:|"<>]/g, '-')
+    .replace(/\s+/g, '-');
+  const base = cleaned || 'relatorio';
+  return base.toLowerCase().endsWith('.png') ? base : `${base}.png`;
+}
+
+function triggerBlobDownload(blob: Blob, safeFilename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', safeFilename);
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+
+  window.setTimeout(() => {
+    if (link.parentNode) {
+      link.parentNode.removeChild(link);
+    }
+  }, 1500);
+
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 30000);
+}
+
+export async function downloadCanvasAsPng(
+  canvas: HTMLCanvasElement,
+  filename: string,
+  errorMessage = 'Não foi possível gerar a imagem PNG.'
+): Promise<void> {
+  const safeFilename = sanitizePngFilename(filename);
+
+  let blob = await canvasToPngBlob(canvas);
+
+  if (!blob && canvas.width > 0 && canvas.height > 0) {
+    for (const factor of [0.7, 0.5]) {
+      const downscaled = document.createElement('canvas');
+      downscaled.width = Math.max(1, Math.round(canvas.width * factor));
+      downscaled.height = Math.max(1, Math.round(canvas.height * factor));
+      const dctx = downscaled.getContext('2d');
+      if (!dctx) continue;
+      dctx.imageSmoothingEnabled = true;
+      dctx.imageSmoothingQuality = 'high';
+      dctx.drawImage(canvas, 0, 0, downscaled.width, downscaled.height);
+      blob = await canvasToPngBlob(downscaled);
+      if (blob) break;
+    }
+  }
+
+  if (!blob) {
+    throw new Error(errorMessage);
+  }
+
+  triggerBlobDownload(blob, safeFilename);
+}
+

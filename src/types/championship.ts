@@ -62,6 +62,7 @@ export interface Stage {
   createdAt: string;
   closedAt?: string;
   certificateTheme?: StageCertificateTheme;
+  logoDataUrl?: string;
 }
 
 export interface ClosedStageRecord {
@@ -127,6 +128,7 @@ export interface ChampionshipState {
   stageReminder?: StageReminderConfig;
   eventLogoDataUrl?: string;
   certificateLogoDataUrl?: string;
+  rankingLogoDataUrl?: string;
 }
 
 export interface Championship {
@@ -145,6 +147,7 @@ export interface Championship {
   stageReminder?: StageReminderConfig;
   eventLogoDataUrl?: string;
   certificateLogoDataUrl?: string;
+  rankingLogoDataUrl?: string;
 }
 
 export interface MultiChampionshipState {

@@ -10,6 +10,7 @@ import {
 } from './certificateBackdrop';
 import { loadTrimmedPresidentSignature } from './certificateSignature';
 import {
+  downloadCanvasAsPng,
   enhanceWatermarkCanvas,
   loadWhitePresidentSignatureCanvas,
   prepareTransparentLogoCanvas,
@@ -54,6 +55,20 @@ export function getCertificateCustomWatermarkUrl(
   return null;
 }
 
+export const AOPE_OFFICIAL_LOGO_URL = '/assets/aistudio/Logo.Cert_c1e8df76.png';
+
+export function isAopePernambucanoColeiroChampionship(
+  championshipName?: string,
+  modality?: BirdModality
+): boolean {
+  if (modality !== 'Coleiro' || !championshipName) return false;
+  const normalized = championshipName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return normalized.includes('pernambucano') && normalized.includes('aope');
+}
+
 export function isMataNorteMegaTorneioStage(stageName?: string): boolean {
   if (!stageName) return false;
   const normalized = stageName
@@ -67,6 +82,88 @@ export function isMataNorteMegaTorneioStage(stageName?: string): boolean {
     (normalized.includes('mega torneio') && normalized.includes('mata norte')) ||
     normalized.includes('mata norte')
   );
+}
+
+export function resolveCertificateLogoUrl(options: {
+  championshipName?: string;
+  modality?: BirdModality;
+  stageName?: string;
+  stageLogoDataUrl?: string;
+  eventLogoDataUrl?: string;
+  certificateLogoDataUrl?: string;
+}): string | undefined {
+  const {
+    championshipName,
+    modality,
+    stageName,
+    stageLogoDataUrl,
+    eventLogoDataUrl,
+    certificateLogoDataUrl,
+  } = options;
+
+  if (stageLogoDataUrl) {
+    return stageLogoDataUrl;
+  }
+
+  if (isAopePernambucanoColeiroChampionship(championshipName, modality)) {
+    if (isMataNorteMegaTorneioStage(stageName)) {
+      return certificateLogoDataUrl ?? eventLogoDataUrl;
+    }
+    return AOPE_OFFICIAL_LOGO_URL;
+  }
+
+  const isCustomSealTemplate = Boolean(getCustomSealCertificateTemplateUrl(modality));
+  return isCustomSealTemplate
+    ? certificateLogoDataUrl
+    : (certificateLogoDataUrl ?? eventLogoDataUrl);
+}
+
+export function resolveReportLogoUrl(options: {
+  championshipName?: string;
+  modality?: BirdModality;
+  stageName?: string;
+  stageLogoDataUrl?: string;
+  rankingLogoDataUrl?: string;
+  eventLogoDataUrl?: string;
+  certificateLogoDataUrl?: string;
+}): string | undefined {
+  const {
+    championshipName,
+    modality,
+    stageName,
+    stageLogoDataUrl,
+    rankingLogoDataUrl,
+    eventLogoDataUrl,
+    certificateLogoDataUrl,
+  } = options;
+
+  if (stageLogoDataUrl) {
+    return stageLogoDataUrl;
+  }
+
+  if (rankingLogoDataUrl) {
+    return rankingLogoDataUrl;
+  }
+
+  if (isAopePernambucanoColeiroChampionship(championshipName, modality)) {
+    if (isMataNorteMegaTorneioStage(stageName)) {
+      return certificateLogoDataUrl ?? eventLogoDataUrl;
+    }
+    return AOPE_OFFICIAL_LOGO_URL;
+  }
+
+  return certificateLogoDataUrl ?? eventLogoDataUrl;
+}
+
+export function resolveStageCardLogoUrl(options: {
+  championshipName?: string;
+  modality?: BirdModality;
+  stageName?: string;
+  stageLogoDataUrl?: string;
+  eventLogoDataUrl?: string;
+  certificateLogoDataUrl?: string;
+}): string | undefined {
+  return resolveReportLogoUrl(options);
 }
 
 export function resolveEffectiveCertificateTheme(
@@ -408,6 +505,9 @@ export interface CertificateData {
   issuedAtText: string;
   eventLogoDataUrl?: string;
   certificateTheme?: StageCertificateTheme;
+  statementOverride?: string;
+  cardHeadingOverride?: string;
+  filenameSlugOverride?: string;
 }
 
 function slugifyFilePart(value: string): string {
@@ -426,7 +526,8 @@ export function buildCertificateFilename(
 ): string {
   const stageCode = String(data.stageNumber).padStart(2, '0');
   const birdSlug = slugifyFilePart(data.birdName) || 'ave';
-  return `certificado-${birdSlug}-etapa-${stageCode}-${data.seasonYear}.${ext}`;
+  const scopeSlug = data.filenameSlugOverride ?? `etapa-${stageCode}`;
+  return `certificado-${birdSlug}-${scopeSlug}-${data.seasonYear}.${ext}`;
 }
 
 function wrapCanvasText(
@@ -660,8 +761,8 @@ async function renderCustomSealCertificateCanvas(
 
   if (preparedCustomLogo && preparedCustomLogo.width > 0 && preparedCustomLogo.height > 0) {
     const boxW = s(540);
-    const boxH = s(162);
-    const boxY = s(28);
+    const boxH = s(150);
+    const boxY = s(32);
 
     const logoScale = Math.min(
       boxW / preparedCustomLogo.width,
@@ -760,7 +861,7 @@ async function renderCustomSealCertificateCanvas(
   // Participation statement
   ctx.fillStyle = '#0f172a';
   ctx.font = `italic 400 ${s(16.5)}px ${fontFamily}`;
-  const statement = `participou da Etapa ${stageCode} ${data.stageName}.`;
+  const statement = data.statementOverride ?? `participou do ${data.stageName}.`;
   const stmtLines = wrapCanvasText(ctx, statement, s(900));
   let stmtY = s(420);
   for (const line of stmtLines.slice(0, 2)) {
@@ -774,7 +875,8 @@ async function renderCustomSealCertificateCanvas(
   ctx.fillStyle = '#0f172a';
   ctx.font = `700 ${s(16.5)}px ${fontFamily}`;
   ctx.fillText(
-    `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    data.cardHeadingOverride ??
+      `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
     centerX,
     s(489)
   );
@@ -1039,7 +1141,7 @@ async function renderDarkGoldLuxuryCertificateCanvas(
   // Participation statement
   ctx.fillStyle = '#e2e8f0';
   ctx.font = `italic 400 ${s(16.5)}px ${fontFamily}`;
-  const statement = `participou da Etapa ${stageCode} ${data.stageName}.`;
+  const statement = data.statementOverride ?? `participou do ${data.stageName}.`;
   const stmtLines = wrapCanvasText(ctx, statement, s(900));
   let stmtY = s(420);
   for (const line of stmtLines.slice(0, 2)) {
@@ -1108,7 +1210,8 @@ async function renderDarkGoldLuxuryCertificateCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.font = `700 ${s(16.5)}px ${fontFamily}`;
   ctx.fillText(
-    `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    data.cardHeadingOverride ??
+      `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
     centerX,
     s(489)
   );
@@ -1216,23 +1319,11 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
       effectiveTheme === 'dark_gold'
         ? await renderDarkGoldLuxuryCertificateCanvas(data, 1.5)
         : await renderCustomSealCertificateCanvas(data, customSealTemplateUrl!, 1.5);
-    await new Promise<void>((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (!blob) {
-          reject(new Error('Não foi possível gerar a imagem do certificado.'));
-          return;
-        }
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', buildCertificateFilename(data, 'png'));
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-        resolve();
-      }, 'image/png');
-    });
+    await downloadCanvasAsPng(
+      canvas,
+      buildCertificateFilename(data, 'png'),
+      'Não foi possível gerar a imagem do certificado.'
+    );
     return;
   }
 
@@ -1419,7 +1510,7 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     const stageCode = String(data.stageNumber).padStart(2, '0');
     const statementLines = wrapCanvasText(
       ctx,
-      `participou da Etapa ${stageCode} ${data.stageName}.`,
+      data.statementOverride ?? `participou do ${data.stageName}.`,
       width - 260
     );
     for (const line of statementLines.slice(0, 2)) {
@@ -1454,7 +1545,8 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     ctx.fillStyle = '#0f172a';
     ctx.font = '700 21px Tahoma, Verdana, Geneva, sans-serif';
     ctx.fillText(
-      `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+      data.cardHeadingOverride ??
+        `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
       centerX,
       y + 42
     );
@@ -1551,21 +1643,11 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     );
 
 
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('Não foi possível gerar a imagem do certificado.'));
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', buildCertificateFilename(data, 'png'));
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      resolve();
-    }, 'image/png');
+    void downloadCanvasAsPng(
+      canvas,
+      buildCertificateFilename(data, 'png'),
+      'Não foi possível gerar a imagem do certificado.'
+    ).then(resolve, reject);
   });
 }
 
@@ -1778,7 +1860,7 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   doc.setFontSize(9.2);
   doc.setTextColor(71, 85, 105);
   const stmtLines = doc.splitTextToSize(
-    `participou da Etapa ${stageCode} ${data.stageName}.`,
+    data.statementOverride ?? `participou do ${data.stageName}.`,
     width - 56
   ) as string[];
   doc.text(stmtLines, centerX, y, { align: 'center' });
@@ -1811,7 +1893,8 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    data.cardHeadingOverride ??
+      `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
     centerX,
     y + 7.5,
     { align: 'center' }

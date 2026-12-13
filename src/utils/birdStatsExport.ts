@@ -2,6 +2,7 @@ import { GState, jsPDF } from 'jspdf';
 import type { BirdModality } from '../types/championship';
 import {
   CANARIO_WATERMARK_URL,
+  downloadCanvasAsPng,
   loadEnhancedWatermarkCanvas,
   prepareTransparentLogoCanvas,
 } from './reportCanvasHelpers';
@@ -547,21 +548,11 @@ export async function exportBirdStatsToPng(
     ctx.textAlign = 'right';
     ctx.fillText('Canto & Fibra · Ficha Estatística Oficial', width - paddingX, y + 30);
 
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('Não foi possível gerar a imagem PNG das estatísticas.'));
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', buildFilename(data, 'png'));
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      resolve();
-    }, 'image/png');
+    void downloadCanvasAsPng(
+      canvas,
+      buildFilename(data, 'png'),
+      'Não foi possível gerar a imagem PNG das estatísticas.'
+    ).then(resolve, reject);
   });
 }
 

@@ -15,6 +15,10 @@ import { StagesView } from './components/StagesView';
 import { TournamentView } from './components/TournamentView';
 import { useChampionshipStore } from './hooks/useChampionshipStore';
 import type { AppTab } from './types/championship';
+import {
+  AOPE_OFFICIAL_LOGO_URL,
+  isAopePernambucanoColeiroChampionship,
+} from './utils/certificateExport';
 
 export default function App() {
   const store = useChampionshipStore();
@@ -117,6 +121,7 @@ export default function App() {
             onDeleteChampionship={handleDeleteChampionship}
             onUpdateSettings={store.updateChampionshipSettings}
             onUpdateStageReminder={store.updateStageReminder}
+            onUpdateStageLogo={store.updateStageLogo}
             onImportJson={store.importStateJson}
             onResetToEmpty={store.resetToEmpty}
             onLoadSampleData={store.loadSampleData}
@@ -190,6 +195,8 @@ export default function App() {
             stages={store.state.stages}
             birds={store.state.birds}
             entries={store.state.entries}
+            eventLogoDataUrl={store.state.eventLogoDataUrl}
+            certificateLogoDataUrl={store.state.certificateLogoDataUrl}
             onAddStage={(input) => {
               const res = store.addStage(input);
               if (res.ok && res.stage) {
@@ -198,6 +205,7 @@ export default function App() {
               return res;
             }}
             onUpdateStage={store.updateStage}
+            onUpdateStageLogo={store.updateStageLogo}
             onDeleteStage={store.deleteStage}
             onOpenStageTournament={handleOpenStageTournament}
             onEnrollBird={store.enrollBirdInStage}
@@ -223,7 +231,12 @@ export default function App() {
             stages={store.state.stages}
             entries={store.state.entries}
             eventLogoDataUrl={
-              store.state.certificateLogoDataUrl ?? store.state.eventLogoDataUrl
+              isAopePernambucanoColeiroChampionship(
+                store.state.championshipName,
+                activeChamp.modality
+              )
+                ? AOPE_OFFICIAL_LOGO_URL
+                : (store.state.certificateLogoDataUrl ?? store.state.eventLogoDataUrl)
             }
             missingModalityBirdsCount={store.missingModalityBirdsCount}
             onAddBird={store.addBird}
@@ -246,7 +259,9 @@ export default function App() {
             entries={store.state.entries}
             eventLogoDataUrl={store.state.eventLogoDataUrl}
             certificateLogoDataUrl={store.state.certificateLogoDataUrl}
+            rankingLogoDataUrl={store.state.rankingLogoDataUrl}
             onUpdateCertificateLogo={store.updateCertificateLogo}
+            onUpdateRankingLogo={store.updateRankingLogo}
             onUpdateStageCertificateTheme={store.updateStageCertificateTheme}
             onOpenStageTournament={handleOpenStageTournament}
           />

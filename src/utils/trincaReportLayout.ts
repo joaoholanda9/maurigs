@@ -1,6 +1,8 @@
 import trincaTableBackdropUrl from '../assets/images/trinca_table_backdrop_1795726767422.jpg';
 import type { PngColumn } from './reportExport';
 import {
+  computeSafeCanvasScale,
+  downloadCanvasAsPng,
   drawAutoFittedCellText,
   drawHighlightedAutoSizedLine,
   drawTwoLineHeaderText,
@@ -229,10 +231,10 @@ export async function renderTrincaPosterPng({
         : minInstagramBodyH;
     const height = headerHeight + tableHeaderHeight + minBodyHeight + footerHeight;
 
-    const scale = 2;
+    const scale = computeSafeCanvasScale(width, height, 2);
     const canvas = document.createElement('canvas');
-    canvas.width = width * scale;
-    canvas.height = height * scale;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
 
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -460,13 +462,16 @@ export async function renderTrincaPosterPng({
     const rowFontBase = Math.min(14.5, Math.max(10.5, rowHeight * 0.42));
     let rowY = tableBodyY;
     rows.forEach((row, rIdx) => {
-      const isScoredRow = String(row[0] ?? '').trim() !== '—';
+      const posStr = String(row[0] ?? '').trim();
+      const isScoredRow = posStr !== '—';
+      const posMatch = posStr.match(/^(\d+)/);
+      const posNum = posMatch ? Number.parseInt(posMatch[1], 10) : null;
       const podiumTier: 'gold' | 'silver' | 'bronze' | null =
-        isScoredRow && rIdx === 0
+        isScoredRow && posNum === 1
           ? 'gold'
-          : isScoredRow && rIdx === 1
+          : isScoredRow && posNum === 2
             ? 'silver'
-            : isScoredRow && rIdx === 2
+            : isScoredRow && posNum === 3
               ? 'bronze'
               : null;
 
@@ -651,23 +656,6 @@ export async function renderTrincaPosterPng({
     );
     ctx.restore();
 
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('Não foi possível gerar a imagem PNG.'));
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute(
-        'download',
-        filename.endsWith('.png') ? filename : `${filename}.png`
-      );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      resolve();
-    }, 'image/png');
+    void downloadCanvasAsPng(canvas, filename).then(resolve, reject);
   });
 }
