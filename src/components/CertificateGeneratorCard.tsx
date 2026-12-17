@@ -15,15 +15,20 @@ import {
   buildDarkGoldMetricsCornerDataUrl,
   buildDarkGoldSealDataUrl,
   buildGoldAopeCrestDataUrl,
+  buildGoldLuxuryFrameOverlayDataUrl,
 } from '../utils/certificateBackdrop';
 import {
+  buildCertificateCardHeadingText,
+  buildCertificateMetricColumns,
   type CertificateData,
   exportCertificateToPdf,
   exportCertificateToPng,
+  FOREST_CERT_BG_URL,
   getCertificateCustomBackgroundColor,
   getCertificateCustomWatermarkUrl,
   getCustomSealCertificateTemplateUrl,
   hexToRgba,
+  isMataNorteCertificateContext,
   isMataNorteMegaTorneioStage,
   loadGoldLuxuryWatermarkCanvas,
   normalizeSingleLineAddress,
@@ -44,15 +49,11 @@ import {
 } from '../utils/reportCanvasHelpers';
 import {
   computeStageRanking,
-  computeTop60Ranking,
-  countConcludedStages,
   formatDatePtBr,
   formatScoreValue,
   getModalityTopLimit,
   isTimeScoredModality,
 } from '../utils/scoring';
-
-const GENERAL_TOP60_FILTER_ID = '__general_top60__';
 
 interface CertificateGeneratorCardProps {
   championshipName: string;
@@ -77,16 +78,13 @@ interface CertificateGeneratorCardProps {
 
 interface QualifyingRecord {
   key: string;
-  isGeneralRanking?: boolean;
-  stage?: Stage;
+  stage: Stage;
   bird: Bird;
   stakeNumber: string;
   position: number;
   points: number;
   part1Songs: number;
   part2Songs: number;
-  stagesDisputed?: number;
-  concludedStagesCount?: number;
 }
 
 export function CertificateGeneratorCard({
@@ -122,7 +120,7 @@ export function CertificateGeneratorCard({
 
   const activeFilterStageName = useMemo(() => {
     const targetId = lockedStageId ?? stageFilterId;
-    if (!targetId || targetId === 'all' || targetId === GENERAL_TOP60_FILTER_ID) {
+    if (!targetId || targetId === 'all') {
       return undefined;
     }
     return stages.find((s) => s.id === targetId)?.name;
@@ -136,8 +134,6 @@ export function CertificateGeneratorCard({
     : standardPositionsLimit;
 
   const [maxPosition, setMaxPosition] = useState<number>(certificatePositionsLimit);
-  const [generalCertificateTheme, setGeneralCertificateTheme] =
-    useState<StageCertificateTheme>('flag');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [exportingType, setExportingType] = useState<'png' | 'pdf' | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -160,29 +156,25 @@ export function CertificateGeneratorCard({
   }, [lockedStageId]);
 
   useEffect(() => {
-    if (!isMataNorteChampionship && stageFilterId === GENERAL_TOP60_FILTER_ID) {
+    if (lockedStageId) return;
+    if (preferredStageFilterId && stages.some((s) => s.id === preferredStageFilterId)) {
+      setStageFilterId(preferredStageFilterId);
+    } else if (
+      stageFilterId !== 'all' &&
+      !stages.some((s) => s.id === stageFilterId)
+    ) {
       setStageFilterId('all');
     }
-  }, [isMataNorteChampionship, stageFilterId]);
-
-  useEffect(() => {
-    if (lockedStageId) return;
-    if (preferredStageFilterId) {
-      if (preferredStageFilterId === GENERAL_TOP60_FILTER_ID && !isMataNorteChampionship) {
-        return;
-      }
-      setStageFilterId(preferredStageFilterId);
-    } else {
-      setStageFilterId((prev) =>
-        prev === GENERAL_TOP60_FILTER_ID ? 'all' : prev
-      );
-    }
-  }, [lockedStageId, preferredStageFilterId, isMataNorteChampionship]);
+  }, [lockedStageId, preferredStageFilterId, stages, stageFilterId]);
 
   const cornerOrnamentUrl = useMemo(() => buildBotanicalCornerDataUrl(), []);
   const watermarkUrl = useMemo(() => buildCertificateWatermarkDataUrl(), []);
   const darkGoldBackdropUrl = useMemo(
     () => buildDarkGoldLuxuryBackdropDataUrl(1200, 896),
+    []
+  );
+  const goldLuxuryFrameOverlayUrl = useMemo(
+    () => buildGoldLuxuryFrameOverlayDataUrl(1200, 896),
     []
   );
   const darkGoldCornerUrl = useMemo(
@@ -253,32 +245,6 @@ export function CertificateGeneratorCard({
   const effectiveStageFilterId = lockedStageId ?? stageFilterId;
 
   const qualifyingRecords: QualifyingRecord[] = useMemo(() => {
-    if (effectiveStageFilterId === GENERAL_TOP60_FILTER_ID && !lockedStageId) {
-      const generalRows = computeTop60Ranking(orderedStages, entries, birds, {
-        scoringPositions: Math.max(60, scoringPositions),
-        minPart1ToScore,
-      });
-      const concludedStagesCount = countConcludedStages(
-        orderedStages,
-        entries,
-        minPart1ToScore
-      );
-      return generalRows
-        .filter((row) => row.position >= 1 && row.position <= clampedMaxPosition)
-        .map((row) => ({
-          key: `${GENERAL_TOP60_FILTER_ID}::${row.bird.id}`,
-          isGeneralRanking: true,
-          bird: row.bird,
-          stakeNumber: '',
-          position: row.position,
-          points: row.totalPoints,
-          part1Songs: row.totalPart1Songs,
-          part2Songs: row.totalPart2Songs,
-          stagesDisputed: row.stagesDisputed,
-          concludedStagesCount,
-        }));
-    }
-
     const targetStages =
       effectiveStageFilterId === 'all'
         ? orderedStages
@@ -308,8 +274,8 @@ export function CertificateGeneratorCard({
     }
 
     return list.sort((a, b) => {
-      const stageA = a.stage?.stageNumber ?? 0;
-      const stageB = b.stage?.stageNumber ?? 0;
+      const stageA = a.stage.stageNumber;
+      const stageB = b.stage.stageNumber;
       if (stageA !== stageB) {
         return stageB - stageA;
       }
@@ -318,7 +284,6 @@ export function CertificateGeneratorCard({
   }, [
     orderedStages,
     effectiveStageFilterId,
-    lockedStageId,
     entries,
     birds,
     clampedMaxPosition,
@@ -342,7 +307,6 @@ export function CertificateGeneratorCard({
   );
 
   const themeTargetStage = useMemo(() => {
-    if (effectiveStageFilterId === GENERAL_TOP60_FILTER_ID) return null;
     if (activeRecord?.stage) return activeRecord.stage;
     if (effectiveStageFilterId !== 'all') {
       return orderedStages.find((s) => s.id === effectiveStageFilterId) ?? null;
@@ -409,16 +373,17 @@ export function CertificateGeneratorCard({
 
   const activeCertificateTheme = resolveEffectiveCertificateTheme(
     modality,
-    effectiveStageFilterId === GENERAL_TOP60_FILTER_ID
-      ? generalCertificateTheme
-      : themeTargetStage?.certificateTheme,
-    themeTargetStage?.name
+    themeTargetStage?.certificateTheme,
+    themeTargetStage?.name,
+    championshipName
   );
   const isDarkGoldTheme = activeCertificateTheme === 'dark_gold';
-  const usesScaled1200Layout = isDarkGoldTheme || isCustomSealTemplate;
+  const isForestTheme = activeCertificateTheme === 'forest';
+  const usesLuxuryGoldChrome = isDarkGoldTheme || isForestTheme;
+  const usesScaled1200Layout = usesLuxuryGoldChrome || isCustomSealTemplate;
 
   useEffect(() => {
-    if (!isDarkGoldTheme) return;
+    if (!usesLuxuryGoldChrome) return;
     let active = true;
     void loadGoldLuxuryWatermarkCanvas(modality).then((canvas) => {
       if (!active || !canvas) return;
@@ -439,7 +404,7 @@ export function CertificateGeneratorCard({
     return () => {
       active = false;
     };
-  }, [isDarkGoldTheme, modality]);
+  }, [usesLuxuryGoldChrome, modality]);
 
   const darkGoldCustomLogoUrl =
     effectiveCertificateLogoUrl && effectiveCertificateLogoUrl !== defaultAopeLogo
@@ -448,34 +413,37 @@ export function CertificateGeneratorCard({
 
   const activeStatementText = useMemo(() => {
     if (!activeRecord) return '';
-    if (activeRecord.isGeneralRanking) {
-      return `participou do ${championshipName}.`;
-    }
-    return `participou do ${activeRecord.stage?.name ?? championshipName}.`;
+    return `participou do ${activeRecord.stage.name || championshipName}.`;
   }, [activeRecord, championshipName]);
 
   const activeCardHeadingText = useMemo(() => {
     if (!activeRecord) return '';
-    if (activeRecord.isGeneralRanking) {
-      return `Ranking Geral Anual · Temporada ${seasonYear}`;
-    }
     const stage = activeRecord.stage;
-    if (!stage) return '';
-    return `Etapa ${String(stage.stageNumber).padStart(2, '0')} (${formatDatePtBr(
-      stage.date
-    )})${activeRecord.stakeNumber ? ` · Estaca ${activeRecord.stakeNumber}` : ''}`;
-  }, [activeRecord, seasonYear]);
+    return buildCertificateCardHeadingText({
+      championshipName,
+      stageNumber: stage.stageNumber,
+      stageName: stage.name,
+      stageDateText: formatDatePtBr(stage.date),
+      stakeNumber: activeRecord.stakeNumber,
+    });
+  }, [activeRecord, championshipName]);
+
+  const activeMetricColumns = useMemo(() => {
+    if (!activeRecord) return [];
+    return buildCertificateMetricColumns({
+      championshipName,
+      stageName: activeRecord.stage.name,
+      modality,
+      position: activeRecord.position,
+      points: activeRecord.points,
+      part1Songs: activeRecord.part1Songs,
+      part2Songs: activeRecord.part2Songs,
+    });
+  }, [activeRecord, championshipName, modality]);
 
   const activeCardSublineText = useMemo(() => {
     if (!activeRecord) return '';
-    if (activeRecord.isGeneralRanking) {
-      const concluded = activeRecord.concludedStagesCount ?? 0;
-      const disputed = activeRecord.stagesDisputed ?? 0;
-      return `${concluded} ${concluded === 1 ? 'etapa concluída' : 'etapas concluídas'} · ${disputed} ${
-        disputed === 1 ? 'participação' : 'participações'
-      }`;
-    }
-    return activeRecord.stage?.address ?? '';
+    return activeRecord.stage.address ?? '';
   }, [activeRecord]);
 
   const singleLineStageAddress = useMemo(
@@ -575,42 +543,7 @@ export function CertificateGeneratorCard({
       hour: '2-digit',
       minute: '2-digit',
     })}`;
-    if (rec.isGeneralRanking) {
-      const concluded = rec.concludedStagesCount ?? 0;
-      const disputed = rec.stagesDisputed ?? 0;
-      return {
-        championshipName,
-        seasonYear,
-        modality,
-        birdName: rec.bird.name,
-        ownerName: rec.bird.ownerName,
-        isMember: rec.bird.isMember,
-        stageNumber: 0,
-        stageName: championshipName,
-        stageDateText: '',
-        stageAddress: `${concluded} ${
-          concluded === 1 ? 'etapa concluída' : 'etapas concluídas'
-        } · ${disputed} ${disputed === 1 ? 'participação' : 'participações'}`,
-        stakeNumber: '',
-        position: rec.position,
-        points: rec.points,
-        part1Songs: rec.part1Songs,
-        part2Songs: rec.part2Songs,
-        issuedAtText,
-        eventLogoDataUrl: resolveCertificateLogoUrl({
-          championshipName,
-          modality,
-          eventLogoDataUrl,
-          certificateLogoDataUrl,
-        }),
-        certificateTheme: generalCertificateTheme,
-        statementOverride: `participou do ${championshipName}.`,
-        cardHeadingOverride: `Ranking Geral Anual · Temporada ${seasonYear}`,
-        filenameSlugOverride: 'top-60-geral',
-      };
-    }
-
-    const stage = rec.stage!;
+    const stage = rec.stage;
     return {
       championshipName,
       seasonYear,
@@ -738,9 +671,6 @@ export function CertificateGeneratorCard({
               className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
             >
               <option value="all">Qualquer etapa</option>
-              {isMataNorteChampionship && (
-                <option value={GENERAL_TOP60_FILTER_ID}>Top 60 Geral Anual</option>
-              )}
               {orderedStages.map((s) => (
                 <option key={s.id} value={s.id}>
                   Etapa {String(s.stageNumber).padStart(2, '0')} — {s.name}
@@ -752,25 +682,18 @@ export function CertificateGeneratorCard({
 
         <div
           className={`col-span-2 ${
-            canEditLogo &&
-            ((onUpdateStageCertificateTheme && themeTargetStage) ||
-              effectiveStageFilterId === GENERAL_TOP60_FILTER_ID)
+            canEditLogo && onUpdateStageCertificateTheme && themeTargetStage
               ? 'sm:col-span-3'
-              : canEditLogo
+              : canEditLogo || (onUpdateStageCertificateTheme && themeTargetStage)
                 ? 'sm:col-span-5'
-                : (onUpdateStageCertificateTheme && themeTargetStage) ||
-                    effectiveStageFilterId === GENERAL_TOP60_FILTER_ID
-                  ? 'sm:col-span-5'
-                  : 'sm:col-span-8'
+                : 'sm:col-span-8'
           }`}
         >
           <label
             htmlFor="cert-record-select"
             className="block text-[10px] font-semibold text-slate-600 mb-0.5"
           >
-            {effectiveStageFilterId === GENERAL_TOP60_FILTER_ID
-              ? 'Ave Classificada (Top 60)'
-              : 'Ave e Etapa Classificada'}
+            Ave e Etapa Classificada
           </label>
           <select
             id="cert-record-select"
@@ -782,45 +705,50 @@ export function CertificateGeneratorCard({
             {qualifyingRecords.length === 0 ? (
               <option value="">Nenhuma ave entre os {clampedMaxPosition} primeiros</option>
             ) : (
-              qualifyingRecords.map((rec) => (
-                <option key={rec.key} value={rec.key}>
-                  {rec.isGeneralRanking
-                    ? `${rec.position}º Lugar · ${rec.bird.name} · Top 60 Geral (${formatScoreValue(
-                        rec.part1Songs,
-                        modality
-                      )} / ${formatScoreValue(rec.part2Songs, modality)})`
-                    : `${rec.position}º Lugar · ${rec.bird.name} · E${String(
-                        rec.stage?.stageNumber ?? 0
-                      ).padStart(2, '0')} (${rec.points} pts)`}
-                </option>
-              ))
+              qualifyingRecords.map((rec) => {
+                const isMataNorteRec = isMataNorteCertificateContext(
+                  championshipName,
+                  rec.stage.name
+                );
+                return (
+                  <option key={rec.key} value={rec.key}>
+                    {isMataNorteRec
+                      ? `${rec.position}º Lugar · ${rec.bird.name} · Total ${formatScoreValue(
+                          rec.part1Songs + rec.part2Songs,
+                          modality
+                        )} (${formatScoreValue(rec.part1Songs, modality)} / ${formatScoreValue(
+                          rec.part2Songs,
+                          modality
+                        )})`
+                      : `${rec.position}º Lugar · ${rec.bird.name} · E${String(
+                          rec.stage.stageNumber
+                        ).padStart(2, '0')} (${rec.points} pts)`}
+                  </option>
+                );
+              })
             )}
           </select>
         </div>
 
-        {((onUpdateStageCertificateTheme && themeTargetStage) ||
-          effectiveStageFilterId === GENERAL_TOP60_FILTER_ID) && (
+        {onUpdateStageCertificateTheme && themeTargetStage && (
           <div className="col-span-2 sm:col-span-2">
             <label
               htmlFor="cert-theme-select"
               className="block text-[10px] font-semibold text-slate-600 mb-0.5"
             >
-              {themeTargetStage ? 'Estilo da Etapa' : 'Estilo do Certificado'}
+              Estilo da Etapa
             </label>
             <select
               id="cert-theme-select"
               value={activeCertificateTheme}
               onChange={(e) => {
                 const nextTheme = e.target.value as StageCertificateTheme;
-                if (themeTargetStage && onUpdateStageCertificateTheme) {
-                  onUpdateStageCertificateTheme(themeTargetStage.id, nextTheme);
-                } else {
-                  setGeneralCertificateTheme(nextTheme);
-                }
+                onUpdateStageCertificateTheme(themeTargetStage.id, nextTheme);
               }}
               className="w-full min-h-[34px] px-2 text-xs sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
             >
               <option value="dark_gold">Luxo Preto &amp; Dourado</option>
+              <option value="forest">Floresta</option>
               <option value="flag">
                 {customSealTemplateUrl ? 'Bandeira Oficial' : 'Clássico Pergaminho'}
               </option>
@@ -884,10 +812,12 @@ export function CertificateGeneratorCard({
         </div>
       ) : (
         <div className="space-y-3">
-          {isDarkGoldTheme ? (
+          {usesLuxuryGoldChrome ? (
             <div
               ref={customTemplateContainerRef}
-              className="relative w-full aspect-[1200/896] rounded-2xl overflow-hidden border border-[#c8a03f] shadow-md bg-[#11161d]"
+              className={`relative w-full aspect-[1200/896] rounded-2xl overflow-hidden border border-[#c8a03f] shadow-md ${
+                isForestTheme ? 'bg-[#0a180f]' : 'bg-[#11161d]'
+              }`}
             >
               <div
                 style={{
@@ -899,11 +829,41 @@ export function CertificateGeneratorCard({
                 }}
                 className="relative select-none text-center"
               >
-                <img
-                  src={darkGoldBackdropUrl}
-                  alt={`Certificado luxo preto e dourado ${modality ?? ''}`}
-                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-                />
+                {isForestTheme ? (
+                  <>
+                    <img
+                      src={FOREST_CERT_BG_URL}
+                      alt={`Certificado floresta ${modality ?? ''}`}
+                      className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                    />
+                    <div
+                      style={{
+                        background:
+                          'linear-gradient(180deg, rgba(8, 22, 13, 0.56) 0%, rgba(10, 26, 16, 0.44) 48%, rgba(7, 19, 11, 0.68) 100%)',
+                      }}
+                      className="absolute inset-0 pointer-events-none"
+                    />
+                    <div
+                      style={{
+                        background:
+                          'radial-gradient(540px 260px at 600px 325px, rgba(6, 18, 10, 0.45) 0%, rgba(6, 18, 10, 0.20) 65%, rgba(6, 18, 10, 0) 100%)',
+                      }}
+                      className="absolute inset-0 pointer-events-none"
+                    />
+                    <img
+                      src={goldLuxuryFrameOverlayUrl}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                    />
+                  </>
+                ) : (
+                  <img
+                    src={darkGoldBackdropUrl}
+                    alt={`Certificado luxo preto e dourado ${modality ?? ''}`}
+                    className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                  />
+                )}
 
                 {goldWatermarkUrl && (
                   <div
@@ -914,7 +874,7 @@ export function CertificateGeneratorCard({
                       src={goldWatermarkUrl}
                       alt=""
                       aria-hidden="true"
-                      style={{ opacity: 0.36 }}
+                      style={{ opacity: isForestTheme ? 0.24 : 0.36 }}
                       className="max-w-full max-h-full object-contain"
                     />
                   </div>
@@ -1007,8 +967,9 @@ export function CertificateGeneratorCard({
                     height: 162,
                     borderRadius: 14,
                     border: '1.5px solid rgba(218, 179, 82, 0.88)',
-                    background:
-                      'linear-gradient(135deg, rgba(15, 20, 27, 0.86) 0%, rgba(24, 31, 41, 0.80) 50%, rgba(13, 17, 23, 0.88) 100%)',
+                    background: isForestTheme
+                      ? 'linear-gradient(135deg, rgba(8, 22, 13, 0.80) 0%, rgba(12, 30, 19, 0.76) 50%, rgba(7, 18, 11, 0.84) 100%)'
+                      : 'linear-gradient(135deg, rgba(15, 20, 27, 0.86) 0%, rgba(24, 31, 41, 0.80) 50%, rgba(13, 17, 23, 0.88) 100%)',
                     boxShadow: '0 8px 18px rgba(0, 0, 0, 0.6)',
                   }}
                   className="absolute pointer-events-none"
@@ -1097,65 +1058,38 @@ export function CertificateGeneratorCard({
                 )}
 
                 <div
-                  style={{ top: 549, left: 114, width: 972 }}
-                  className="absolute grid grid-cols-4 text-center"
+                  style={{
+                    top: 549,
+                    left: 114,
+                    width: 972,
+                    gridTemplateColumns: `repeat(${activeMetricColumns.length}, minmax(0, 1fr))`,
+                  }}
+                  className="absolute grid text-center"
                 >
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#d9be7a] leading-none"
-                    >
-                      COLOCAÇÃO
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-[#f3d47f] leading-none"
-                    >
-                      {activeRecord.position}º Lugar
-                    </p>
-                  </div>
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#d9be7a] leading-none"
-                    >
-                      PONTUAÇÃO
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-[#f3d47f] leading-none"
-                    >
-                      {activeRecord.points} pts
-                    </p>
-                  </div>
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#d9be7a] leading-none"
-                    >
-                      {isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN'}
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-white leading-none"
-                    >
-                      {formatScoreValue(activeRecord.part1Songs, modality)}
-                    </p>
-                  </div>
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#d9be7a] leading-none"
-                    >
-                      {isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN'}
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-white leading-none"
-                    >
-                      {formatScoreValue(activeRecord.part2Songs, modality)}
-                    </p>
-                  </div>
+                  {activeMetricColumns.map((col) => (
+                    <div key={col.label} className="px-1">
+                      <p
+                        style={{
+                          fontSize:
+                            activeMetricColumns.length >= 5 ? '11.2px' : '12px',
+                        }}
+                        className="font-semibold uppercase text-[#d9be7a] leading-none whitespace-nowrap"
+                      >
+                        {col.label}
+                      </p>
+                      <p
+                        style={{
+                          fontSize:
+                            activeMetricColumns.length >= 5 ? '23px' : '25px',
+                          marginTop: '12px',
+                          color: col.darkGoldColor,
+                        }}
+                        className="font-bold leading-none whitespace-nowrap"
+                      >
+                        {col.value}
+                      </p>
+                    </div>
+                  ))}
                 </div>
 
                 {/* Bottom White Signature & Official Footer */}
@@ -1375,65 +1309,38 @@ export function CertificateGeneratorCard({
                 )}
 
                 <div
-                  style={{ top: 549, left: 114, width: 972 }}
-                  className="absolute grid grid-cols-4 text-center"
+                  style={{
+                    top: 549,
+                    left: 114,
+                    width: 972,
+                    gridTemplateColumns: `repeat(${activeMetricColumns.length}, minmax(0, 1fr))`,
+                  }}
+                  className="absolute grid text-center"
                 >
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#334155] leading-none"
-                    >
-                      COLOCAÇÃO
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-[#0f172a] leading-none"
-                    >
-                      {activeRecord.position}º Lugar
-                    </p>
-                  </div>
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#334155] leading-none"
-                    >
-                      PONTUAÇÃO
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-[#1b5e20] leading-none"
-                    >
-                      {activeRecord.points} pts
-                    </p>
-                  </div>
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#334155] leading-none"
-                    >
-                      {isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN'}
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-[#0f172a] leading-none"
-                    >
-                      {formatScoreValue(activeRecord.part1Songs, modality)}
-                    </p>
-                  </div>
-                  <div>
-                    <p
-                      style={{ fontSize: '12px' }}
-                      className="font-semibold uppercase text-[#334155] leading-none"
-                    >
-                      {isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN'}
-                    </p>
-                    <p
-                      style={{ fontSize: '25px', marginTop: '12px' }}
-                      className="font-bold text-[#0c4a6e] leading-none"
-                    >
-                      {formatScoreValue(activeRecord.part2Songs, modality)}
-                    </p>
-                  </div>
+                  {activeMetricColumns.map((col) => (
+                    <div key={col.label} className="px-1">
+                      <p
+                        style={{
+                          fontSize:
+                            activeMetricColumns.length >= 5 ? '11.2px' : '12px',
+                        }}
+                        className="font-semibold uppercase text-[#334155] leading-none whitespace-nowrap"
+                      >
+                        {col.label}
+                      </p>
+                      <p
+                        style={{
+                          fontSize:
+                            activeMetricColumns.length >= 5 ? '23px' : '25px',
+                          marginTop: '12px',
+                          color: col.customSealColor,
+                        }}
+                        className="font-bold leading-none whitespace-nowrap"
+                      >
+                        {col.value}
+                      </p>
+                    </div>
+                  ))}
                 </div>
 
                 {/* Bottom Signature & Official Footer */}
@@ -1606,20 +1513,11 @@ export function CertificateGeneratorCard({
                 </div>
 
                 <p className="text-xs sm:text-sm text-slate-700 max-w-2xl mx-auto">
-                  {activeRecord.isGeneralRanking ? (
-                    <>
-                      participou do{' '}
-                      <strong className="text-slate-900">{championshipName}</strong>.
-                    </>
-                  ) : (
-                    <>
-                      participou do{' '}
-                      <strong className="text-slate-900">
-                        {activeRecord.stage?.name}
-                      </strong>
-                      .
-                    </>
-                  )}
+                  participou do{' '}
+                  <strong className="text-slate-900">
+                    {activeRecord.stage.name || championshipName}
+                  </strong>
+                  .
                 </p>
 
                 {/* Centered Semitransparent Metrics Card Matching Certificate Color with Soft Shadow */}
@@ -1648,39 +1546,30 @@ export function CertificateGeneratorCard({
                     )}
                   </div>
 
-                  <div className="pt-2.5 border-t border-[#d4af37]/30 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                        Colocação
-                      </p>
-                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-slate-900">
-                        {activeRecord.position}º Lugar
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                        Pontuação
-                      </p>
-                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-emerald-700">
-                        {activeRecord.points} pts
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                        {isTimeModality ? 'Tempo 10 min' : 'Cantos 10 min'}
-                      </p>
-                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-slate-900">
-                        {formatScoreValue(activeRecord.part1Songs, modality)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                        {isTimeModality ? 'Tempo 15 min' : 'Cantos 15 min'}
-                      </p>
-                      <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-sky-700">
-                        {formatScoreValue(activeRecord.part2Songs, modality)}
-                      </p>
-                    </div>
+                  <div
+                    className={`pt-2.5 border-t border-[#d4af37]/30 grid grid-cols-2 gap-2 ${
+                      activeMetricColumns.length >= 5 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+                    }`}
+                  >
+                    {activeMetricColumns.map((col) => (
+                      <div
+                        key={col.label}
+                        className={
+                          activeMetricColumns.length >= 5
+                            ? 'last:col-span-2 sm:last:col-span-1'
+                            : undefined
+                        }
+                      >
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                          {col.previewLabel}
+                        </p>
+                        <p
+                          className={`font-mono tabular-nums text-sm sm:text-base font-bold ${col.parchmentTextClass}`}
+                        >
+                          {col.value}
+                        </p>
+                      </div>
+                    ))}
                   </div>
                 </div>
 

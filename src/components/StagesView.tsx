@@ -23,6 +23,7 @@ import { CLOSED_STAGE_BADGE_CLASS, getModalityTheme } from '../utils/modalityThe
 import { normalizeUploadedLogoFile } from '../utils/reportCanvasHelpers';
 import {
   compareStakeNumbers,
+  filterMataNorteScoringBirds,
   formatDatePtBr,
   getNextAvailableStakeNumber,
 } from '../utils/scoring';
@@ -33,6 +34,8 @@ interface StagesViewProps {
   seasonYear: number;
   modality?: BirdModality;
   plannedStages: number;
+  scoringPositions?: number;
+  minPart1ToScore?: number;
   readOnly?: boolean;
   stages: Stage[];
   birds: Bird[];
@@ -72,6 +75,8 @@ export function StagesView({
   seasonYear,
   modality,
   plannedStages,
+  scoringPositions = 30,
+  minPart1ToScore = 1,
   readOnly = false,
   stages,
   birds,
@@ -179,12 +184,21 @@ export function StagesView({
     return dups;
   }, [stakesStageEntries]);
 
+  const { birds: registeredBirds } = useMemo(
+    () =>
+      filterMataNorteScoringBirds(championshipName, stages, entries, birds, {
+        scoringPositions,
+        minPart1ToScore,
+      }),
+    [championshipName, stages, entries, birds, scoringPositions, minPart1ToScore]
+  );
+
   const unenrolledBirdsForStakes = useMemo(() => {
     const enrolledIds = new Set(stakesStageEntries.map((i) => i.bird.id));
-    return birds
+    return registeredBirds
       .filter((b) => !enrolledIds.has(b.id))
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  }, [birds, stakesStageEntries]);
+  }, [registeredBirds, stakesStageEntries]);
 
   const nextAvailableNumber = useMemo(() => {
     const used = new Set(stages.map((s) => s.stageNumber));

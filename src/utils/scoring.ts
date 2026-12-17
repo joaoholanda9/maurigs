@@ -557,6 +557,96 @@ export function computeTop60Ranking(
   }));
 }
 
+export function isMataNorteMegaTorneioStage(stageName?: string): boolean {
+  if (!stageName) return false;
+  const normalized = stageName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (
+    normalized.includes('amigos do mata norte') ||
+    (normalized.includes('mega torneio') && normalized.includes('mata norte')) ||
+    normalized.includes('mata norte')
+  );
+}
+
+export function isMataNorteEventChampionship(
+  championshipName: string,
+  stages: Pick<Stage, 'name'>[]
+): boolean {
+  if (isMataNorteMegaTorneioStage(championshipName)) return true;
+  return (
+    stages.length > 0 &&
+    stages.every((stage) => isMataNorteMegaTorneioStage(stage.name))
+  );
+}
+
+export function getMataNorteScoringBirdIds(
+  championshipName: string,
+  stages: Stage[],
+  entries: StageEntry[],
+  birds: Bird[],
+  options?: { scoringPositions?: number; minPart1ToScore?: number }
+): Set<string> | null {
+  if (!isMataNorteEventChampionship(championshipName, stages)) {
+    return null;
+  }
+
+  const minPart1ToScore = options?.minPart1ToScore ?? 1;
+  const stageIds = new Set(stages.map((s) => s.id));
+  const birdIdSet = new Set(birds.map((b) => b.id));
+  const enrolledIds = new Set<string>();
+  let hasAnyScoredEntry = false;
+
+  for (const entry of entries) {
+    if (!stageIds.has(entry.stageId) || !birdIdSet.has(entry.birdId)) continue;
+    enrolledIds.add(entry.birdId);
+    if (entry.part1Songs >= minPart1ToScore) {
+      hasAnyScoredEntry = true;
+    }
+  }
+
+  if (!hasAnyScoredEntry || enrolledIds.size === 0) {
+    return null;
+  }
+
+  return enrolledIds;
+}
+
+export function filterMataNorteScoringBirds(
+  championshipName: string,
+  stages: Stage[],
+  entries: StageEntry[],
+  birds: Bird[],
+  options?: { scoringPositions?: number; minPart1ToScore?: number }
+): {
+  birds: Bird[];
+  isMataNorteRestricted: boolean;
+  scoringBirdIds: Set<string> | null;
+} {
+  const scoringBirdIds = getMataNorteScoringBirdIds(
+    championshipName,
+    stages,
+    entries,
+    birds,
+    options
+  );
+  if (!scoringBirdIds) {
+    return {
+      birds,
+      isMataNorteRestricted: false,
+      scoringBirdIds: null,
+    };
+  }
+  return {
+    birds: birds.filter((bird) => scoringBirdIds.has(bird.id)),
+    isMataNorteRestricted: true,
+    scoringBirdIds,
+  };
+}
+
 function escapeCsvCell(value: string | number): string {
   const str = String(value);
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {

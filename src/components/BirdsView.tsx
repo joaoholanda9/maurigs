@@ -23,6 +23,7 @@ import {
   computeGeneralRanking,
   computeStageRanking,
   countConcludedStages,
+  filterMataNorteScoringBirds,
   findBirdsWithSameName,
   formatAverageScoreValue,
   formatDatePtBr,
@@ -138,28 +139,37 @@ export function BirdsView({
     }
   };
 
+  const { birds: registeredBirds, isMataNorteRestricted } = useMemo(
+    () =>
+      filterMataNorteScoringBirds(championshipName, stages, entries, birds, {
+        scoringPositions,
+        minPart1ToScore,
+      }),
+    [championshipName, stages, entries, birds, scoringPositions, minPart1ToScore]
+  );
+
   const duplicateNameKeys = useMemo(
-    () => getDuplicateBirdNameKeys(birds),
-    [birds]
+    () => getDuplicateBirdNameKeys(registeredBirds),
+    [registeredBirds]
   );
 
   const sameNameMatches = useMemo(
-    () => findBirdsWithSameName(birds, name, editingBird?.id),
-    [birds, name, editingBird?.id]
+    () => findBirdsWithSameName(registeredBirds, name, editingBird?.id),
+    [registeredBirds, name, editingBird?.id]
   );
 
   const counts = useMemo(
     () => ({
-      all: birds.length,
-      members: birds.filter((b) => b.isMember).length,
-      nonMembers: birds.filter((b) => !b.isMember).length,
+      all: registeredBirds.length,
+      members: registeredBirds.filter((b) => b.isMember).length,
+      nonMembers: registeredBirds.filter((b) => !b.isMember).length,
     }),
-    [birds]
+    [registeredBirds]
   );
 
   const filteredBirds = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return birds
+    return registeredBirds
       .filter((b) => {
         if (onlyDuplicates && duplicateNameKeys.size > 0) {
           if (!duplicateNameKeys.has(normalizeBirdName(b.name))) return false;
@@ -173,11 +183,14 @@ export function BirdsView({
         );
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  }, [birds, searchQuery, memberFilter, onlyDuplicates, duplicateNameKeys]);
+  }, [registeredBirds, searchQuery, memberFilter, onlyDuplicates, duplicateNameKeys]);
 
   const performanceBird = useMemo(
-    () => birds.find((b) => b.id === performanceBirdId) ?? null,
-    [birds, performanceBirdId]
+    () =>
+      registeredBirds.find((b) => b.id === performanceBirdId) ??
+      birds.find((b) => b.id === performanceBirdId) ??
+      null,
+    [registeredBirds, birds, performanceBirdId]
   );
 
   const concludedStagesCount = useMemo(
@@ -387,7 +400,7 @@ export function BirdsView({
   };
 
   const openCreateModal = () => {
-    if (readOnly) return;
+    if (readOnly || isMataNorteRestricted) return;
     setEditingBird(null);
     setName('');
     setOwnerName('');
@@ -411,6 +424,7 @@ export function BirdsView({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
+    if (!editingBird && isMataNorteRestricted) return;
     if (!name.trim() || !ownerName.trim()) {
       setFormError('Preencha o nome da ave e o nome do proprietário.');
       return;
@@ -468,7 +482,7 @@ export function BirdsView({
           </p>
         </div>
 
-        {!readOnly && (
+        {!readOnly && !isMataNorteRestricted && (
           <button
             type="button"
             onClick={openCreateModal}
@@ -479,6 +493,19 @@ export function BirdsView({
           </button>
         )}
       </div>
+
+      {isMataNorteRestricted && (
+        <div
+          role="status"
+          className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950"
+        >
+          <span>
+            <strong>1º Mega Torneio Amigos do Mata Norte:</strong> mantendo na página Aves e no cadastro apenas as{' '}
+            <strong className="font-mono tabular-nums">{registeredBirds.length}</strong>{' '}
+            {registeredBirds.length === 1 ? 'ave inscrita' : 'aves inscritas'} que participaram do evento.
+          </span>
+        </div>
+      )}
 
       {/* Compact Search & Filter Toolbar */}
       <div className="bg-white border border-slate-200 rounded-xl p-2 sm:p-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2">
@@ -521,7 +548,10 @@ export function BirdsView({
         </div>
       )}
 
-      {!readOnly && missingModalityBirdsCount > 0 && onImportMissingModalityBirds && (
+      {!readOnly &&
+        !isMataNorteRestricted &&
+        missingModalityBirdsCount > 0 &&
+        onImportMissingModalityBirds && (
         <div
           role="region"
           aria-label="Importar base de aves da modalidade"
@@ -579,7 +609,7 @@ export function BirdsView({
       )}
 
       {/* Empty State or Compact List */}
-      {birds.length === 0 ? (
+      {registeredBirds.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center">
           <h2 className="font-display text-base font-semibold text-slate-900">
             Nenhuma ave cadastrada

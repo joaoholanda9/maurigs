@@ -29,6 +29,7 @@ import {
   computeStageRanking,
   downloadCsvFile,
   filterByMemberStatus,
+  filterMataNorteScoringBirds,
   findBirdsWithSameName,
   formatDatePtBr,
   formatScoreValue,
@@ -478,12 +479,22 @@ export function TournamentView({
     });
   };
 
+  const { birds: registeredBirds, isMataNorteRestricted } = useMemo(
+    () =>
+      filterMataNorteScoringBirds(championshipName, stages, entries, birds, {
+        scoringPositions,
+        minPart1ToScore,
+      }),
+    [championshipName, stages, entries, birds, scoringPositions, minPart1ToScore]
+  );
+
   const newBirdSameNameMatches = useMemo(
-    () => findBirdsWithSameName(birds, newBirdName),
-    [birds, newBirdName]
+    () => findBirdsWithSameName(registeredBirds, newBirdName),
+    [registeredBirds, newBirdName]
   );
 
   const openNewBirdModal = (prefillName = '') => {
+    if (isMataNorteRestricted) return;
     setNewBirdName(prefillName);
     setNewBirdOwner('');
     setNewBirdIsMember(true);
@@ -495,7 +506,7 @@ export function TournamentView({
   };
 
   const handleSaveNewBird = (andEnroll: boolean) => {
-    if (!currentStage) return;
+    if (!currentStage || isMataNorteRestricted) return;
     const trimmedName = newBirdName.trim();
     const trimmedOwner = newBirdOwner.trim();
     const trimmedStake = newBirdStake.trim().toUpperCase();
@@ -550,13 +561,13 @@ export function TournamentView({
   );
 
   const duplicateNameKeys = useMemo(
-    () => getDuplicateBirdNameKeys(birds),
-    [birds]
+    () => getDuplicateBirdNameKeys(registeredBirds),
+    [registeredBirds]
   );
 
   const availableBirdsToEnroll = useMemo(() => {
     const q = enrollSearch.trim().toLowerCase();
-    return birds
+    return registeredBirds
       .filter((b) => !enrolledBirdIds.has(b.id))
       .filter((b) => {
         if (!q) return true;
@@ -566,7 +577,7 @@ export function TournamentView({
         );
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  }, [birds, enrolledBirdIds, enrollSearch]);
+  }, [registeredBirds, enrolledBirdIds, enrollSearch]);
 
   const qualifiedStageRanking = useMemo(
     () => stageRanking.filter((r) => r.entry.part1Songs >= minPart1ToScore),
@@ -957,14 +968,16 @@ export function TournamentView({
 
                 {!isStageReadOnly && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => openNewBirdModal('')}
-                      className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Cadastrar Ave</span>
-                    </button>
+                    {!isMataNorteRestricted && (
+                      <button
+                        type="button"
+                        onClick={() => openNewBirdModal('')}
+                        className="min-h-[34px] px-2.5 py-1 inline-flex items-center justify-center gap-1 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Cadastrar Ave</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setEnrollDrawerOpen(true)}
@@ -1003,14 +1016,16 @@ export function TournamentView({
               </p>
               {!isStageReadOnly && (
                 <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openNewBirdModal('')}
-                    className="min-h-[38px] px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-xl cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Cadastrar Ave</span>
-                  </button>
+                  {!isMataNorteRestricted && (
+                    <button
+                      type="button"
+                      onClick={() => openNewBirdModal('')}
+                      className="min-h-[38px] px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-xl cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Cadastrar Ave</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setEnrollDrawerOpen(true)}
@@ -1691,28 +1706,30 @@ export function TournamentView({
                     className="w-full min-h-[34px] pl-8 pr-2.5 py-1 text-xs sm:text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-700"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (newBirdFormOpen) {
-                      setNewBirdFormOpen(false);
-                      setNewBirdError(null);
-                    } else {
-                      openNewBirdModal(enrollSearch.trim());
-                    }
-                  }}
-                  className={`min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    newBirdFormOpen
-                      ? 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                      : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{newBirdFormOpen ? 'Fechar Cadastro' : 'Nova Ave'}</span>
-                </button>
+                {!isMataNorteRestricted && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (newBirdFormOpen) {
+                        setNewBirdFormOpen(false);
+                        setNewBirdError(null);
+                      } else {
+                        openNewBirdModal(enrollSearch.trim());
+                      }
+                    }}
+                    className={`min-h-[34px] px-2.5 py-1 inline-flex items-center gap-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      newBirdFormOpen
+                        ? 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{newBirdFormOpen ? 'Fechar Cadastro' : 'Nova Ave'}</span>
+                  </button>
+                )}
               </div>
 
-              {newBirdFormOpen && (
+              {!isMataNorteRestricted && newBirdFormOpen && (
                 <div className="p-2.5 bg-slate-50 border border-emerald-200 rounded-xl space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">
@@ -1901,20 +1918,22 @@ export function TournamentView({
             </div>
 
             <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
-              {birds.length === 0 ? (
+              {registeredBirds.length === 0 ? (
                 <div className="p-5 text-center space-y-2.5">
                   <p className="text-xs sm:text-sm text-slate-600">
                     Nenhuma ave cadastrada no sistema ainda.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openNewBirdModal(enrollSearch.trim())}
-                      className="min-h-[36px] px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Cadastrar Ave Agora</span>
-                    </button>
+                    {!isMataNorteRestricted && (
+                      <button
+                        type="button"
+                        onClick={() => openNewBirdModal(enrollSearch.trim())}
+                        className="min-h-[36px] px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Cadastrar Ave Agora</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1934,7 +1953,7 @@ export function TournamentView({
                       ? `Nenhuma ave disponível encontrada para "${enrollSearch.trim()}".`
                       : 'Todas as aves cadastradas já estão inscritas nesta etapa.'}
                   </p>
-                  {!newBirdFormOpen && (
+                  {!newBirdFormOpen && !isMataNorteRestricted && (
                     <button
                       type="button"
                       onClick={() => openNewBirdModal(enrollSearch.trim())}

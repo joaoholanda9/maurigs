@@ -7,6 +7,7 @@ import {
   buildDarkGoldMetricsCornerDataUrl,
   buildDarkGoldSealDataUrl,
   buildGoldAopeCrestDataUrl,
+  buildGoldLuxuryFrameOverlayDataUrl,
 } from './certificateBackdrop';
 import { loadTrimmedPresidentSignature } from './certificateSignature';
 import {
@@ -17,7 +18,12 @@ import {
   trimTransparentImageCanvas,
 } from './reportCanvasHelpers';
 export { prepareTransparentLogoCanvas as prepareTransparentCertificateLogoCanvas } from './reportCanvasHelpers';
-import { formatScoreValue, isTimeScoredModality } from './scoring';
+import {
+  formatScoreValue,
+  isMataNorteMegaTorneioStage,
+  isTimeScoredModality,
+} from './scoring';
+export { isMataNorteMegaTorneioStage };
 
 export const TRINCA_CERT_WATERMARK_URL = '/assets/aistudio/Trinca.Fundo_64444362.png';
 export const TRINCA_CERT_TEMPLATE_URL =
@@ -34,6 +40,7 @@ export const BICUDO_CERT_WATERMARK_URL =
   '/assets/aistudio/Bicudo.FundoT_36f8af7e.jpg';
 export const BICUDO_CERT_TEMPLATE_URL =
   '/assets/aistudio/bicudo_cert_template.jpg';
+export const FOREST_CERT_BG_URL = '/assets/aistudio/Floresta_dba6798b.jpg';
 
 export function getCustomSealCertificateTemplateUrl(
   modality?: BirdModality
@@ -67,21 +74,6 @@ export function isAopePernambucanoColeiroChampionship(
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   return normalized.includes('pernambucano') && normalized.includes('aope');
-}
-
-export function isMataNorteMegaTorneioStage(stageName?: string): boolean {
-  if (!stageName) return false;
-  const normalized = stageName
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-  return (
-    normalized.includes('amigos do mata norte') ||
-    (normalized.includes('mega torneio') && normalized.includes('mata norte')) ||
-    normalized.includes('mata norte')
-  );
 }
 
 export function resolveCertificateLogoUrl(options: {
@@ -166,15 +158,32 @@ export function resolveStageCardLogoUrl(options: {
   return resolveReportLogoUrl(options);
 }
 
+export function isMataNorteCertificateContext(
+  championshipName?: string,
+  stageName?: string
+): boolean {
+  return (
+    isMataNorteMegaTorneioStage(stageName) ||
+    isMataNorteMegaTorneioStage(championshipName)
+  );
+}
+
 export function resolveEffectiveCertificateTheme(
   _modality?: BirdModality,
   stageTheme?: StageCertificateTheme,
-  stageName?: string
+  stageName?: string,
+  championshipName?: string
 ): StageCertificateTheme {
-  if (stageTheme === 'flag' || stageTheme === 'dark_gold') {
+  if (
+    stageTheme === 'flag' ||
+    stageTheme === 'dark_gold' ||
+    stageTheme === 'forest'
+  ) {
     return stageTheme;
   }
-  return isMataNorteMegaTorneioStage(stageName) ? 'dark_gold' : 'flag';
+  return isMataNorteCertificateContext(championshipName, stageName)
+    ? 'dark_gold'
+    : 'flag';
 }
 
 export async function loadGoldLuxuryWatermarkCanvas(
@@ -518,6 +527,140 @@ function slugifyFilePart(value: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
+}
+
+export function buildCertificateCardHeadingText(options: {
+  championshipName?: string;
+  stageNumber: number;
+  stageName?: string;
+  stageDateText: string;
+  stakeNumber?: string;
+  cardHeadingOverride?: string;
+}): string {
+  if (options.cardHeadingOverride) return options.cardHeadingOverride;
+  const stakeSuffix = options.stakeNumber ? ` · Estaca ${options.stakeNumber}` : '';
+  if (isMataNorteCertificateContext(options.championshipName, options.stageName)) {
+    return `Data: ${options.stageDateText}${stakeSuffix}`;
+  }
+  const stageCode = String(options.stageNumber).padStart(2, '0');
+  return `Etapa ${stageCode} (${options.stageDateText})${stakeSuffix}`;
+}
+
+export interface CertificateMetricColumn {
+  label: string;
+  previewLabel: string;
+  value: string;
+  darkGoldColor: string;
+  customSealColor: string;
+  parchmentRgb: readonly [number, number, number];
+  parchmentTextClass: string;
+}
+
+export function buildCertificateMetricColumns(options: {
+  championshipName?: string;
+  stageName?: string;
+  modality?: BirdModality;
+  position: number;
+  points: number;
+  part1Songs: number;
+  part2Songs: number;
+}): CertificateMetricColumn[] {
+  const isTimeModality = isTimeScoredModality(options.modality);
+  const isMataNorte = isMataNorteCertificateContext(
+    options.championshipName,
+    options.stageName
+  );
+
+  if (isMataNorte) {
+    const totalSongs = options.part1Songs + options.part2Songs;
+    return [
+      {
+        label: 'COLOCAÇÃO',
+        previewLabel: 'Colocação',
+        value: `${options.position}º Lugar`,
+        darkGoldColor: '#f3d47f',
+        customSealColor: '#0f172a',
+        parchmentRgb: [15, 23, 42],
+        parchmentTextClass: 'text-slate-900',
+      },
+      {
+        label: isTimeModality ? 'TEMPO NOS 10 MIN' : 'CANTOS NOS 10 MIN',
+        previewLabel: isTimeModality ? 'Tempo nos 10 min' : 'Cantos nos 10 min',
+        value: formatScoreValue(options.part1Songs, options.modality),
+        darkGoldColor: '#ffffff',
+        customSealColor: '#0f172a',
+        parchmentRgb: [15, 23, 42],
+        parchmentTextClass: 'text-slate-900',
+      },
+      {
+        label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
+        previewLabel: isTimeModality ? 'Tempo 15 min' : 'Cantos 15 min',
+        value: formatScoreValue(options.part2Songs, options.modality),
+        darkGoldColor: '#ffffff',
+        customSealColor: '#0c4a6e',
+        parchmentRgb: [3, 105, 161],
+        parchmentTextClass: 'text-sky-700',
+      },
+      {
+        label: isTimeModality ? 'TEMPO TOTAL' : 'TOTAL DE CANTOS',
+        previewLabel: isTimeModality ? 'Tempo Total' : 'Total de Cantos',
+        value: formatScoreValue(totalSongs, options.modality),
+        darkGoldColor: '#f3d47f',
+        customSealColor: '#1b5e20',
+        parchmentRgb: [21, 128, 61],
+        parchmentTextClass: 'text-emerald-700',
+      },
+    ];
+  }
+
+  const totalSongs = options.part1Songs + options.part2Songs;
+  return [
+    {
+      label: 'COLOCAÇÃO',
+      previewLabel: 'Colocação',
+      value: `${options.position}º Lugar`,
+      darkGoldColor: '#f3d47f',
+      customSealColor: '#0f172a',
+      parchmentRgb: [15, 23, 42],
+      parchmentTextClass: 'text-slate-900',
+    },
+    {
+      label: isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN',
+      previewLabel: isTimeModality ? 'Tempo 10 min' : 'Cantos 10 min',
+      value: formatScoreValue(options.part1Songs, options.modality),
+      darkGoldColor: '#ffffff',
+      customSealColor: '#0f172a',
+      parchmentRgb: [15, 23, 42],
+      parchmentTextClass: 'text-slate-900',
+    },
+    {
+      label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
+      previewLabel: isTimeModality ? 'Tempo 15 min' : 'Cantos 15 min',
+      value: formatScoreValue(options.part2Songs, options.modality),
+      darkGoldColor: '#ffffff',
+      customSealColor: '#0c4a6e',
+      parchmentRgb: [3, 105, 161],
+      parchmentTextClass: 'text-sky-700',
+    },
+    {
+      label: isTimeModality ? 'TEMPO TOTAL' : 'TOTAL DE CANTOS',
+      previewLabel: isTimeModality ? 'Tempo Total' : 'Total de Cantos',
+      value: formatScoreValue(totalSongs, options.modality),
+      darkGoldColor: '#ffffff',
+      customSealColor: '#0f172a',
+      parchmentRgb: [15, 23, 42],
+      parchmentTextClass: 'text-slate-900',
+    },
+    {
+      label: 'PONTUAÇÃO',
+      previewLabel: 'Pontuação',
+      value: `${options.points} pts`,
+      darkGoldColor: '#f3d47f',
+      customSealColor: '#1b5e20',
+      parchmentRgb: [21, 128, 61],
+      parchmentTextClass: 'text-emerald-700',
+    },
+  ];
 }
 
 export function buildCertificateFilename(
@@ -875,8 +1018,14 @@ async function renderCustomSealCertificateCanvas(
   ctx.fillStyle = '#0f172a';
   ctx.font = `700 ${s(16.5)}px ${fontFamily}`;
   ctx.fillText(
-    data.cardHeadingOverride ??
-      `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    buildCertificateCardHeadingText({
+      championshipName: data.championshipName,
+      stageNumber: data.stageNumber,
+      stageName: data.stageName,
+      stageDateText: data.stageDateText,
+      stakeNumber: data.stakeNumber,
+      cardHeadingOverride: data.cardHeadingOverride,
+    }),
     centerX,
     s(489)
   );
@@ -895,31 +1044,28 @@ async function renderCustomSealCertificateCanvas(
   }
 
   // 4 Metrics Columns
-  const isTimeModality = isTimeScoredModality(data.modality);
-  const cols = [
-    { label: 'COLOCAÇÃO', value: `${data.position}º Lugar`, color: '#0f172a' },
-    { label: 'PONTUAÇÃO', value: `${data.points} pts`, color: '#1b5e20' },
-    {
-      label: isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN',
-      value: formatScoreValue(data.part1Songs, data.modality),
-      color: '#0f172a',
-    },
-    {
-      label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
-      value: formatScoreValue(data.part2Songs, data.modality),
-      color: '#0c4a6e',
-    },
-  ];
+  const cols = buildCertificateMetricColumns({
+    championshipName: data.championshipName,
+    stageName: data.stageName,
+    modality: data.modality,
+    position: data.position,
+    points: data.points,
+    part1Songs: data.part1Songs,
+    part2Songs: data.part2Songs,
+  });
   const colW = boxW / cols.length;
+  const isFiveCols = cols.length >= 5;
+  const colLabelPx = isFiveCols ? 11.2 : 12;
+  const colValuePx = isFiveCols ? 23 : 25;
   cols.forEach((col, idx) => {
     const colCenter = boxX + colW * idx + colW / 2;
     ctx.fillStyle = '#334155';
-    ctx.font = `600 ${s(12)}px ${fontFamily}`;
-    ctx.fillText(col.label, colCenter, s(560));
+    ctx.font = `600 ${s(colLabelPx)}px ${fontFamily}`;
+    ctx.fillText(col.label, colCenter, s(560), colW - s(10));
 
-    ctx.fillStyle = col.color;
-    ctx.font = `700 ${s(25)}px ${fontFamily}`;
-    ctx.fillText(col.value, colCenter, s(595));
+    ctx.fillStyle = col.customSealColor;
+    ctx.font = `700 ${s(colValuePx)}px ${fontFamily}`;
+    ctx.fillText(col.value, colCenter, s(595), colW - s(10));
   });
 
   // Bottom Signature & Footer
@@ -959,16 +1105,50 @@ async function renderCustomSealCertificateCanvas(
   return canvas;
 }
 
-async function renderDarkGoldLuxuryCertificateCanvas(
+function drawImageCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  targetW: number,
+  targetH: number
+) {
+  const srcW = img.naturalWidth;
+  const srcH = img.naturalHeight;
+  if (!srcW || !srcH) return;
+  const imgRatio = srcW / srcH;
+  const boxRatio = targetW / targetH;
+  let drawW = targetW;
+  let drawH = targetH;
+  let drawX = 0;
+  let drawY = 0;
+  if (imgRatio > boxRatio) {
+    drawH = targetH;
+    drawW = targetH * imgRatio;
+    drawX = (targetW - drawW) / 2;
+  } else {
+    drawW = targetW;
+    drawH = targetW / imgRatio;
+    drawY = (targetH - drawH) / 2;
+  }
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+}
+
+async function renderFramedLuxuryCertificateCanvas(
   data: CertificateData,
+  variant: 'dark_gold' | 'forest',
   scale = 1.5
 ): Promise<HTMLCanvasElement> {
   const baseW = 1200;
   const baseH = 896;
   const width = Math.round(baseW * scale);
   const height = Math.round(baseH * scale);
+  const isForest = variant === 'forest';
 
-  const backdropUrl = buildDarkGoldLuxuryBackdropDataUrl(baseW, baseH);
+  const backdropUrl = isForest
+    ? FOREST_CERT_BG_URL
+    : buildDarkGoldLuxuryBackdropDataUrl(baseW, baseH);
+  const frameOverlayUrl = isForest
+    ? buildGoldLuxuryFrameOverlayDataUrl(baseW, baseH)
+    : null;
   const cornerUrl = buildDarkGoldMetricsCornerDataUrl();
   const sealUrl = buildDarkGoldSealDataUrl();
   const defaultGoldCrestUrl = buildGoldAopeCrestDataUrl();
@@ -979,6 +1159,7 @@ async function renderDarkGoldLuxuryCertificateCanvas(
 
   const [
     loadedBackdrop,
+    loadedFrameOverlay,
     loadedCorner,
     loadedSeal,
     goldWatermarkCanvas,
@@ -987,6 +1168,7 @@ async function renderDarkGoldLuxuryCertificateCanvas(
     loadedDefaultGoldCrest,
   ] = await Promise.all([
     loadImageElement(backdropUrl),
+    frameOverlayUrl ? loadImageElement(frameOverlayUrl) : Promise.resolve(null),
     loadImageElement(cornerUrl),
     loadImageElement(sealUrl),
     loadGoldLuxuryWatermarkCanvas(data.modality),
@@ -1010,8 +1192,38 @@ async function renderDarkGoldLuxuryCertificateCanvas(
   const s = (v: number) => v * scale;
   const centerX = width / 2;
 
-  // 1. Deep obsidian charcoal & metallic gold double frame + leaf corners
-  if (loadedBackdrop && loadedBackdrop.naturalWidth > 0) {
+  // 1. Backdrop (Deep obsidian gold OR sunlit forest photo + emerald atmospheric scrim + gold frame)
+  if (isForest) {
+    ctx.fillStyle = '#0a180f';
+    ctx.fillRect(0, 0, width, height);
+    if (loadedBackdrop && loadedBackdrop.naturalWidth > 0) {
+      drawImageCover(ctx, loadedBackdrop, width, height);
+    }
+
+    const linearScrim = ctx.createLinearGradient(0, 0, 0, height);
+    linearScrim.addColorStop(0, 'rgba(8, 22, 13, 0.56)');
+    linearScrim.addColorStop(0.48, 'rgba(10, 26, 16, 0.44)');
+    linearScrim.addColorStop(1, 'rgba(7, 19, 11, 0.68)');
+    ctx.fillStyle = linearScrim;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.translate(centerX, s(325));
+    ctx.scale(s(540) / 100, s(260) / 100);
+    const centerMist = ctx.createRadialGradient(0, 0, 0, 0, 0, 100);
+    centerMist.addColorStop(0, 'rgba(6, 18, 10, 0.45)');
+    centerMist.addColorStop(0.65, 'rgba(6, 18, 10, 0.20)');
+    centerMist.addColorStop(1, 'rgba(6, 18, 10, 0)');
+    ctx.fillStyle = centerMist;
+    ctx.beginPath();
+    ctx.arc(0, 0, 100, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    if (loadedFrameOverlay && loadedFrameOverlay.naturalWidth > 0) {
+      ctx.drawImage(loadedFrameOverlay, 0, 0, width, height);
+    }
+  } else if (loadedBackdrop && loadedBackdrop.naturalWidth > 0) {
     ctx.drawImage(loadedBackdrop, 0, 0, width, height);
   } else {
     ctx.fillStyle = '#11161d';
@@ -1036,7 +1248,7 @@ async function renderDarkGoldLuxuryCertificateCanvas(
     const drawY = s(224) + (wmMaxH - drawH) / 2;
 
     ctx.save();
-    ctx.globalAlpha = 0.36;
+    ctx.globalAlpha = isForest ? 0.24 : 0.36;
     ctx.drawImage(goldWatermarkCanvas, drawX, drawY, drawW, drawH);
     ctx.restore();
   }
@@ -1162,9 +1374,15 @@ async function renderDarkGoldLuxuryCertificateCanvas(
   ctx.shadowBlur = s(18);
   drawRoundedRect(ctx, boxX, boxY, boxW, boxH, boxR);
   const cardFill = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY + boxH);
-  cardFill.addColorStop(0, 'rgba(15, 20, 27, 0.86)');
-  cardFill.addColorStop(0.5, 'rgba(24, 31, 41, 0.80)');
-  cardFill.addColorStop(1, 'rgba(13, 17, 23, 0.88)');
+  if (isForest) {
+    cardFill.addColorStop(0, 'rgba(8, 22, 13, 0.80)');
+    cardFill.addColorStop(0.5, 'rgba(12, 30, 19, 0.76)');
+    cardFill.addColorStop(1, 'rgba(7, 18, 11, 0.84)');
+  } else {
+    cardFill.addColorStop(0, 'rgba(15, 20, 27, 0.86)');
+    cardFill.addColorStop(0.5, 'rgba(24, 31, 41, 0.80)');
+    cardFill.addColorStop(1, 'rgba(13, 17, 23, 0.88)');
+  }
   ctx.fillStyle = cardFill;
   ctx.fill();
   ctx.restore();
@@ -1210,8 +1428,14 @@ async function renderDarkGoldLuxuryCertificateCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.font = `700 ${s(16.5)}px ${fontFamily}`;
   ctx.fillText(
-    data.cardHeadingOverride ??
-      `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    buildCertificateCardHeadingText({
+      championshipName: data.championshipName,
+      stageNumber: data.stageNumber,
+      stageName: data.stageName,
+      stageDateText: data.stageDateText,
+      stakeNumber: data.stakeNumber,
+      cardHeadingOverride: data.cardHeadingOverride,
+    }),
     centerX,
     s(489)
   );
@@ -1230,31 +1454,28 @@ async function renderDarkGoldLuxuryCertificateCanvas(
   }
 
   // 4 Metrics Columns
-  const isTimeModality = isTimeScoredModality(data.modality);
-  const cols = [
-    { label: 'COLOCAÇÃO', value: `${data.position}º Lugar`, color: '#f3d47f' },
-    { label: 'PONTUAÇÃO', value: `${data.points} pts`, color: '#f3d47f' },
-    {
-      label: isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN',
-      value: formatScoreValue(data.part1Songs, data.modality),
-      color: '#ffffff',
-    },
-    {
-      label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
-      value: formatScoreValue(data.part2Songs, data.modality),
-      color: '#ffffff',
-    },
-  ];
+  const cols = buildCertificateMetricColumns({
+    championshipName: data.championshipName,
+    stageName: data.stageName,
+    modality: data.modality,
+    position: data.position,
+    points: data.points,
+    part1Songs: data.part1Songs,
+    part2Songs: data.part2Songs,
+  });
   const colW = boxW / cols.length;
+  const isFiveCols = cols.length >= 5;
+  const colLabelPx = isFiveCols ? 11.2 : 12;
+  const colValuePx = isFiveCols ? 23 : 25;
   cols.forEach((col, idx) => {
     const colCenter = boxX + colW * idx + colW / 2;
     ctx.fillStyle = '#d9be7a';
-    ctx.font = `600 ${s(12)}px ${fontFamily}`;
-    ctx.fillText(col.label, colCenter, s(560));
+    ctx.font = `600 ${s(colLabelPx)}px ${fontFamily}`;
+    ctx.fillText(col.label, colCenter, s(560), colW - s(10));
 
-    ctx.fillStyle = col.color;
-    ctx.font = `700 ${s(25)}px ${fontFamily}`;
-    ctx.fillText(col.value, colCenter, s(596));
+    ctx.fillStyle = col.darkGoldColor;
+    ctx.font = `700 ${s(colValuePx)}px ${fontFamily}`;
+    ctx.fillText(col.value, colCenter, s(596), colW - s(10));
   });
 
   // 6. White President Signature & Footer
@@ -1311,13 +1532,18 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
   const effectiveTheme = resolveEffectiveCertificateTheme(
     data.modality,
     data.certificateTheme,
-    data.stageName
+    data.stageName,
+    data.championshipName
   );
   const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(data.modality);
-  if (effectiveTheme === 'dark_gold' || customSealTemplateUrl) {
+  if (
+    effectiveTheme === 'dark_gold' ||
+    effectiveTheme === 'forest' ||
+    customSealTemplateUrl
+  ) {
     const canvas =
-      effectiveTheme === 'dark_gold'
-        ? await renderDarkGoldLuxuryCertificateCanvas(data, 1.5)
+      effectiveTheme === 'dark_gold' || effectiveTheme === 'forest'
+        ? await renderFramedLuxuryCertificateCanvas(data, effectiveTheme, 1.5)
         : await renderCustomSealCertificateCanvas(data, customSealTemplateUrl!, 1.5);
     await downloadCanvasAsPng(
       canvas,
@@ -1545,8 +1771,14 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     ctx.fillStyle = '#0f172a';
     ctx.font = '700 21px Tahoma, Verdana, Geneva, sans-serif';
     ctx.fillText(
-      data.cardHeadingOverride ??
-        `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+      buildCertificateCardHeadingText({
+        championshipName: data.championshipName,
+        stageNumber: data.stageNumber,
+        stageName: data.stageName,
+        stageDateText: data.stageDateText,
+        stakeNumber: data.stakeNumber,
+        cardHeadingOverride: data.cardHeadingOverride,
+      }),
       centerX,
       y + 42
     );
@@ -1583,31 +1815,29 @@ export async function exportCertificateToPng(data: CertificateData): Promise<voi
     ctx.stroke();
 
     // 4 Metrics Columns
-    const isTimeModality = isTimeScoredModality(data.modality);
-    const cols = [
-      { label: 'COLOCAÇÃO', value: `${data.position}º Lugar`, color: '#0f172a' },
-      { label: 'PONTUAÇÃO', value: `${data.points} pts`, color: '#15803d' },
-      {
-        label: isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN',
-        value: formatScoreValue(data.part1Songs, data.modality),
-        color: '#0f172a',
-      },
-      {
-        label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
-        value: formatScoreValue(data.part2Songs, data.modality),
-        color: '#0369a1',
-      },
-    ];
+    const cols = buildCertificateMetricColumns({
+      championshipName: data.championshipName,
+      stageName: data.stageName,
+      modality: data.modality,
+      position: data.position,
+      points: data.points,
+      part1Songs: data.part1Songs,
+      part2Songs: data.part2Songs,
+    });
     const colW = boxW / cols.length;
+    const isFiveCols = cols.length >= 5;
+    const colLabelPx = isFiveCols ? 14 : 15;
+    const colValuePx = isFiveCols ? 28 : 31;
     cols.forEach((col, idx) => {
       const colCenter = boxX + colW * idx + colW / 2;
       ctx.fillStyle = '#64748b';
-      ctx.font = '700 15px Tahoma, Verdana, Geneva, sans-serif';
-      ctx.fillText(col.label, colCenter, y + 134);
+      ctx.font = `700 ${colLabelPx}px Tahoma, Verdana, Geneva, sans-serif`;
+      ctx.fillText(col.label, colCenter, y + 134, colW - 14);
 
-      ctx.fillStyle = col.color;
-      ctx.font = '700 31px Tahoma, Verdana, Geneva, sans-serif';
-      ctx.fillText(col.value, colCenter, y + 178);
+      const [r, g, b] = col.parchmentRgb;
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.font = `700 ${colValuePx}px Tahoma, Verdana, Geneva, sans-serif`;
+      ctx.fillText(col.value, colCenter, y + 178, colW - 14);
     });
 
     // Bottom Signature: Handwritten Rubrica + Presidente AOPE + Footer
@@ -1655,13 +1885,18 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   const effectiveTheme = resolveEffectiveCertificateTheme(
     data.modality,
     data.certificateTheme,
-    data.stageName
+    data.stageName,
+    data.championshipName
   );
   const customSealTemplateUrl = getCustomSealCertificateTemplateUrl(data.modality);
-  if (effectiveTheme === 'dark_gold' || customSealTemplateUrl) {
+  if (
+    effectiveTheme === 'dark_gold' ||
+    effectiveTheme === 'forest' ||
+    customSealTemplateUrl
+  ) {
     const canvas =
-      effectiveTheme === 'dark_gold'
-        ? await renderDarkGoldLuxuryCertificateCanvas(data, 1.5)
+      effectiveTheme === 'dark_gold' || effectiveTheme === 'forest'
+        ? await renderFramedLuxuryCertificateCanvas(data, effectiveTheme, 1.5)
         : await renderCustomSealCertificateCanvas(data, customSealTemplateUrl!, 1.5);
     const imgDataUrl = canvas.toDataURL('image/png');
     const doc = new jsPDF({
@@ -1678,6 +1913,8 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
 
     if (effectiveTheme === 'dark_gold') {
       doc.setFillColor(12, 16, 22);
+    } else if (effectiveTheme === 'forest') {
+      doc.setFillColor(10, 24, 15);
     } else {
       doc.setFillColor(245, 239, 224);
     }
@@ -1893,8 +2130,14 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
   doc.text(
-    data.cardHeadingOverride ??
-      `Etapa ${stageCode} (${data.stageDateText})${data.stakeNumber ? ` · Estaca ${data.stakeNumber}` : ''}`,
+    buildCertificateCardHeadingText({
+      championshipName: data.championshipName,
+      stageNumber: data.stageNumber,
+      stageName: data.stageName,
+      stageDateText: data.stageDateText,
+      stakeNumber: data.stakeNumber,
+      cardHeadingOverride: data.cardHeadingOverride,
+    }),
     centerX,
     y + 7.5,
     { align: 'center' }
@@ -1918,32 +2161,27 @@ export async function exportCertificateToPdf(data: CertificateData): Promise<voi
   doc.setLineWidth(0.25);
   doc.line(boxX + 10, y + 16.5, boxX + boxW - 10, y + 16.5);
 
-  const isTimeModality = isTimeScoredModality(data.modality);
-  const metrics = [
-    { label: 'COLOCAÇÃO', value: `${data.position}º Lugar`, color: [15, 23, 42] as const },
-    { label: 'PONTUAÇÃO', value: `${data.points} pts`, color: [21, 128, 61] as const },
-    {
-      label: isTimeModality ? 'TEMPO 10 MIN' : 'CANTOS 10 MIN',
-      value: formatScoreValue(data.part1Songs, data.modality),
-      color: [15, 23, 42] as const,
-    },
-    {
-      label: isTimeModality ? 'TEMPO 15 MIN' : 'CANTOS 15 MIN',
-      value: formatScoreValue(data.part2Songs, data.modality),
-      color: [3, 105, 161] as const,
-    },
-  ];
+  const metrics = buildCertificateMetricColumns({
+    championshipName: data.championshipName,
+    stageName: data.stageName,
+    modality: data.modality,
+    position: data.position,
+    points: data.points,
+    part1Songs: data.part1Songs,
+    part2Songs: data.part2Songs,
+  });
   const colW = boxW / metrics.length;
+  const isFiveCols = metrics.length >= 5;
   metrics.forEach((m, idx) => {
     const cx = boxX + colW * idx + colW / 2;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(isFiveCols ? 6.8 : 7.2);
     doc.setTextColor(100, 116, 139);
     doc.text(m.label, cx, y + 23.5, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13.5);
-    doc.setTextColor(m.color[0], m.color[1], m.color[2]);
+    doc.setFontSize(isFiveCols ? 12.2 : 13.5);
+    doc.setTextColor(m.parchmentRgb[0], m.parchmentRgb[1], m.parchmentRgb[2]);
     doc.text(m.value, cx, y + 32, { align: 'center' });
   });
 

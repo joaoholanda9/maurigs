@@ -6,7 +6,10 @@ import {
   type ModalityRules,
 } from '../types/championship';
 import { getModalityTheme } from '../utils/modalityTheme';
-import { getDefaultModalityRules } from '../utils/scoring';
+import {
+  getDefaultModalityRules,
+  isMataNorteMegaTorneioStage,
+} from '../utils/scoring';
 
 interface NewChampionshipModalProps {
   isOpen: boolean;
@@ -38,6 +41,7 @@ export function NewChampionshipModal({
     getDefaultModalityRules('Coleiro')
   );
   const [importExistingBirds, setImportExistingBirds] = useState<boolean>(true);
+  const [importPrefTouched, setImportPrefTouched] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -50,6 +54,7 @@ export function NewChampionshipModal({
       setPlannedStages(26);
       setRules(getDefaultModalityRules('Coleiro'));
       setImportExistingBirds(true);
+      setImportPrefTouched(false);
       setError(null);
     }
   }, [isOpen]);
@@ -177,7 +182,10 @@ export function NewChampionshipModal({
                 <input
                   type="checkbox"
                   checked={importExistingBirds}
-                  onChange={(e) => setImportExistingBirds(e.target.checked)}
+                  onChange={(e) => {
+                    setImportPrefTouched(true);
+                    setImportExistingBirds(e.target.checked);
+                  }}
                   className="mt-0.5 w-4 h-4 accent-emerald-700 rounded cursor-pointer shrink-0"
                 />
                 <span className="min-w-0 text-[11px] leading-snug text-emerald-950">
@@ -211,8 +219,12 @@ export function NewChampionshipModal({
               required
               value={name}
               onChange={(e) => {
+                const nextName = e.target.value;
                 setNameTouched(true);
-                setName(e.target.value);
+                setName(nextName);
+                if (!importPrefTouched) {
+                  setImportExistingBirds(!isMataNorteMegaTorneioStage(nextName));
+                }
                 if (error) setError(null);
               }}
               placeholder="Ex.: Campeonato 2026 - Trinca-Ferro"

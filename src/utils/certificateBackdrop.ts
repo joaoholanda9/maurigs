@@ -331,6 +331,59 @@ export function buildDarkGoldLuxuryBackdropDataUrl(
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+export function buildGoldLuxuryFrameOverlayDataUrl(
+  width = 1200,
+  height = 896
+): string {
+  const outerPad = 24;
+  const innerPad = 33;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+  <defs>
+    <linearGradient id="goldFrameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2d584" />
+      <stop offset="32%" stop-color="#b98d32" />
+      <stop offset="68%" stop-color="#f5df9c" />
+      <stop offset="100%" stop-color="#a67a22" />
+    </linearGradient>
+    <linearGradient id="goldLeafGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6df98" />
+      <stop offset="55%" stop-color="#d4aa49" />
+      <stop offset="100%" stop-color="#9e7420" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer & Inner Metallic Gold Frame Borders -->
+  <rect
+    x="${outerPad}"
+    y="${outerPad}"
+    width="${width - outerPad * 2}"
+    height="${height - outerPad * 2}"
+    rx="4"
+    fill="none"
+    stroke="url(#goldFrameGrad)"
+    stroke-width="2.2"
+  />
+  <rect
+    x="${innerPad}"
+    y="${innerPad}"
+    width="${width - innerPad * 2}"
+    height="${height - innerPad * 2}"
+    rx="2"
+    fill="none"
+    stroke="#e2bf63"
+    stroke-width="1.1"
+    opacity="0.9"
+  />
+
+  <!-- Four Corner Gold Botanical Laurel & Filigree Ornaments -->
+  ${buildGoldLuxuryCornerGroup(`translate(${outerPad + 6}, ${outerPad + 6})`)}
+  ${buildGoldLuxuryCornerGroup(`translate(${width - outerPad - 6}, ${outerPad + 6}) scale(-1, 1)`)}
+  ${buildGoldLuxuryCornerGroup(`translate(${outerPad + 6}, ${height - outerPad - 6}) scale(1, -1)`)}
+  ${buildGoldLuxuryCornerGroup(`translate(${width - outerPad - 6}, ${height - outerPad - 6}) scale(-1, -1)`)}
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 export function buildDarkGoldMetricsCornerDataUrl(): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <g fill="none" stroke="#e2bf63" stroke-linecap="round">

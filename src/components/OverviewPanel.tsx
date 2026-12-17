@@ -37,6 +37,7 @@ import {
 import { getModalityTheme } from '../utils/modalityTheme';
 import {
   computeGeneralRanking,
+  filterMataNorteScoringBirds,
   formatDatePtBr,
   formatScoreValue,
   isTimeScoredModality,
@@ -328,11 +329,33 @@ export function OverviewPanel({
     ]
   );
 
+  const { birds: registeredBirds } = useMemo(
+    () =>
+      filterMataNorteScoringBirds(
+        state.championshipName,
+        state.stages,
+        state.entries,
+        state.birds,
+        {
+          scoringPositions: championship.rules.scoringPositions,
+          minPart1ToScore: championship.rules.minPart1ToScore,
+        }
+      ),
+    [
+      state.championshipName,
+      state.stages,
+      state.entries,
+      state.birds,
+      championship.rules.scoringPositions,
+      championship.rules.minPart1ToScore,
+    ]
+  );
+
   const topLeaders = useMemo(() => generalRanking.slice(0, 5), [generalRanking]);
   const leader = topLeaders[0];
   const memberCount = useMemo(
-    () => state.birds.filter((b) => b.isMember).length,
-    [state.birds]
+    () => registeredBirds.filter((b) => b.isMember).length,
+    [registeredBirds]
   );
 
   const spotlightEnrolledCount = useMemo(() => {
@@ -937,10 +960,10 @@ export function OverviewPanel({
         >
           <p className="text-[11px] font-medium text-slate-500">Aves Cadastradas</p>
           <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-slate-900">
-            {state.birds.length}
+            {registeredBirds.length}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-600 font-mono tabular-nums truncate">
-            {memberCount} sócios · {state.birds.length - memberCount} não sócios
+            {memberCount} sócios · {registeredBirds.length - memberCount} não sócios
           </p>
         </button>
 

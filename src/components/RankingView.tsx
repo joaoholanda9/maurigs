@@ -199,8 +199,23 @@ export function RankingView({
     return orderedStages.find((s) => s.id === selectedStageId) ?? orderedStages[0];
   }, [orderedStages, selectedStageId]);
 
+  const currentReportStage = useMemo(() => {
+    if (orderedStages.length === 0) return null;
+    const withEntries = [...orderedStages]
+      .reverse()
+      .find((s) => entries.some((e) => e.stageId === s.id));
+    return withEntries ?? orderedStages[orderedStages.length - 1];
+  }, [orderedStages, entries]);
+
   const top60TargetStage =
-    reportMode === 'top60' && !isMataNorteChampionship ? mataNorteStage : null;
+    reportMode === 'top60'
+      ? (mataNorteStage ??
+          (isMataNorteChampionship
+            ? (orderedStages.length === 1
+                ? orderedStages[0]
+                : (currentReportStage ?? orderedStages[0] ?? null))
+            : null))
+      : null;
 
   const reportLogoDataUrl = resolveReportLogoUrl({
     championshipName,
@@ -265,14 +280,6 @@ export function RankingView({
       active = false;
     };
   }, [reportLogoDataUrl]);
-
-  const currentReportStage = useMemo(() => {
-    if (orderedStages.length === 0) return null;
-    const withEntries = [...orderedStages]
-      .reverse()
-      .find((s) => entries.some((e) => e.stageId === s.id));
-    return withEntries ?? orderedStages[orderedStages.length - 1];
-  }, [orderedStages, entries]);
 
   const generalRanking: GeneralRankingRow[] = useMemo(
     () =>
@@ -428,15 +435,40 @@ export function RankingView({
         ? `Tempo ${part2Minutes}m`
         : `Cantos ${part2Minutes}m`;
 
+      const reportStage =
+        mataNorteStage ??
+        (isMataNorteChampionship
+          ? (orderedStages.length === 1
+              ? orderedStages[0]
+              : (currentReportStage ?? orderedStages[0] ?? null))
+          : currentReportStage);
+      const showSingleStageInfo = Boolean(
+        reportStage && (mataNorteStage || orderedStages.length === 1)
+      );
+      const stageTitleLabel = reportStage
+        ? `Etapa ${String(reportStage.stageNumber).padStart(2, '0')} — ${reportStage.name}`
+        : undefined;
+
       const metadataRows: (string | number)[][] = [
         ['Evento', championshipName],
         ['Modalidade', modality ?? 'Coleiro'],
         ['Temporada', seasonYear],
         ['Relatório', 'Top 60 (Sem Pontuação · Cantos 10m e 15m · 2 páginas de 30)'],
-        [
-          'Etapas do Campeonato',
-          `${stages.length} de ${plannedStages} (${concludedCount} concluída${concludedCount === 1 ? '' : 's'})`,
-        ],
+        ...(showSingleStageInfo && reportStage
+          ? [
+              ['Etapa', stageTitleLabel!],
+              ['Data da Etapa', formatDatePtBr(reportStage.date)],
+              ['Local / Endereço', reportStage.address],
+              ...(reportStage.closedAt
+                ? [['Status da Etapa', 'Encerrada']]
+                : []),
+            ]
+          : [
+              [
+                'Etapas do Campeonato',
+                `${stages.length} de ${plannedStages} (${concludedCount} concluída${concludedCount === 1 ? '' : 's'})`,
+              ],
+            ]),
         ['Competidores no Relatório', top60General.length],
         ['Filtro Aplicado', FILTER_LABELS[memberFilter]],
         ['Emitido em', emittedLabel],
@@ -452,7 +484,6 @@ export function RankingView({
         formatScoreValue(r.totalPart2Songs, modality),
       ]);
 
-      const reportStage = !isMataNorteChampionship && mataNorteStage ? mataNorteStage : currentReportStage;
       const currentStageHeaderLabel = reportStage
         ? `${reportStage.stageNumber}ª ETAPA ${formatDatePtBr(reportStage.date)}`
         : undefined;
@@ -462,8 +493,8 @@ export function RankingView({
         baseFilename: `relatorio-top-60-pagina-${top60Page}`,
         sheetName: 'Top 60',
         stageHighlight:
-          !isMataNorteChampionship && mataNorteStage
-            ? `${mataNorteStage.name.toUpperCase()} · TOP 60 · PÁG. ${top60Page}/2 (${pageRangeLabel})`
+          showSingleStageInfo && reportStage
+            ? `${reportStage.stageNumber}ª ETAPA ${formatDatePtBr(reportStage.date)} · TOP 60 · PÁG. ${top60Page}/2 (${pageRangeLabel})`
             : `TOP 60 · PÁGINA ${top60Page}/2 (${pageRangeLabel})${
                 currentStageHeaderLabel ? ` · ${currentStageHeaderLabel}` : ''
               }`,
@@ -497,20 +528,36 @@ export function RankingView({
         ]),
         infoBlocks: [
           {
-            label: !isMataNorteChampionship && mataNorteStage ? 'Etapa' : 'Etapas',
+            label: showSingleStageInfo && reportStage
+              ? reportStage.closedAt
+                ? 'Etapa Encerrada'
+                : 'Etapa'
+              : 'Etapas',
             value:
-              !isMataNorteChampionship && mataNorteStage
-                ? `${mataNorteStage.name} (${formatDatePtBr(mataNorteStage.date)})`
+              showSingleStageInfo && reportStage
+                ? `${stageTitleLabel} (${formatDatePtBr(reportStage.date)})`
                 : `${stages.length} de ${plannedStages} (${concludedCount} concluída${concludedCount === 1 ? '' : 's'})`,
           },
+          ...(showSingleStageInfo && reportStage
+            ? [
+                {
+                  label: 'Local',
+                  value: reportStage.address,
+                },
+              ]
+            : []),
           {
             label: 'Competidores',
             value: `${top60General.length} classificados · Página ${top60Page}/2 (${activeTop60Rows.length} aves)`,
           },
-          {
-            label: 'Formato',
-            value: `Top 60 sem pontuação · ${part1ColLabel} e ${part2ColLabel} · 2 páginas de 30 participantes`,
-          },
+          ...(!showSingleStageInfo
+            ? [
+                {
+                  label: 'Formato',
+                  value: `Top 60 sem pontuação · ${part1ColLabel} e ${part2ColLabel} · 2 páginas de 30 participantes`,
+                },
+              ]
+            : []),
         ],
       };
     }
@@ -1088,7 +1135,7 @@ export function RankingView({
                   ? 'Desempate Manual'
                   : 'Mesma Pontuação'}
               </span>
-              {!readOnly && (
+              {!readOnly && !activeStage.closedAt ? (
                 <button
                   type="button"
                   onClick={() => onOpenStageTournament(activeStage.id)}
@@ -1096,7 +1143,12 @@ export function RankingView({
                 >
                   Editar estacas e contagens
                 </button>
-              )}
+              ) : activeStage.closedAt ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                  <Lock className="w-3 h-3" />
+                  Etapa encerrada
+                </span>
+              ) : null}
             </div>
           </div>
         ) : reportMode === 'top60' ? (
@@ -1111,14 +1163,35 @@ export function RankingView({
                   isCanarioModality ? 'print:text-xs' : ''
                 }`}
               >
-                {!isMataNorteChampionship && mataNorteStage ? 'Etapa Top 60' : 'Etapas do Campeonato'}
+                {top60TargetStage && (mataNorteStage || orderedStages.length === 1)
+                  ? top60TargetStage.closedAt
+                    ? 'Etapa Encerrada'
+                    : 'Etapa Top 60'
+                  : 'Etapas do Campeonato'}
               </p>
               <p className="mt-0.5 font-mono tabular-nums font-bold text-slate-900 truncate">
-                {!isMataNorteChampionship && mataNorteStage
-                  ? `${mataNorteStage.name} (${formatDatePtBr(mataNorteStage.date)})`
+                {top60TargetStage && (mataNorteStage || orderedStages.length === 1)
+                  ? `Etapa ${String(top60TargetStage.stageNumber).padStart(2, '0')} — ${top60TargetStage.name} (${formatDatePtBr(top60TargetStage.date)})`
                   : `${stages.length} de ${plannedStages} (${concludedCount} concluída${
                       concludedCount === 1 ? '' : 's'
                     })`}
+              </p>
+            </div>
+
+            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
+              <p
+                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  isCanarioModality ? 'print:text-xs' : ''
+                }`}
+              >
+                {top60TargetStage && (mataNorteStage || orderedStages.length === 1)
+                  ? 'Local da Etapa'
+                  : 'Divisão das Páginas'}
+              </p>
+              <p className="mt-0.5 font-medium text-slate-800 truncate">
+                {top60TargetStage && (mataNorteStage || orderedStages.length === 1)
+                  ? top60TargetStage.address
+                  : 'Página 1 (1º ao 30º) · Página 2 (31º ao 60º)'}
               </p>
             </div>
 
@@ -1132,19 +1205,6 @@ export function RankingView({
               </p>
               <p className="mt-0.5 font-mono tabular-nums font-bold text-slate-900">
                 {top60General.length} classificados (30 por página)
-              </p>
-            </div>
-
-            <div className="bg-slate-50 rounded-lg px-2.5 py-1.5">
-              <p
-                className={`text-[10px] font-semibold uppercase tracking-wide text-slate-500 ${
-                  isCanarioModality ? 'print:text-xs' : ''
-                }`}
-              >
-                Divisão das Páginas
-              </p>
-              <p className="mt-0.5 font-medium text-slate-800">
-                Página 1 (1º ao 30º) · Página 2 (31º ao 60º)
               </p>
             </div>
 
@@ -1409,8 +1469,8 @@ export function RankingView({
                         )}
                         <div className="min-w-0">
                           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 truncate">
-                            {!isMataNorteChampionship && mataNorteStage
-                              ? `${mataNorteStage.name} · `
+                            {top60TargetStage && (mataNorteStage || orderedStages.length === 1)
+                              ? `Etapa ${String(top60TargetStage.stageNumber).padStart(2, '0')} — ${top60TargetStage.name} (${formatDatePtBr(top60TargetStage.date)}) · `
                               : ''}
                             {championshipName} · {modality ? `${modality} · ` : ''}Temporada {seasonYear}
                           </p>
@@ -1418,6 +1478,11 @@ export function RankingView({
                             Top 60 · Página {pageBlock.pageNum} de{' '}
                             {top60Page2.length > 0 ? 2 : 1} ({pageBlock.rangeLabel})
                           </h2>
+                          {top60TargetStage && (mataNorteStage || orderedStages.length === 1) && (
+                            <p className="text-[11px] text-slate-600 truncate">
+                              Local: {top60TargetStage.address}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div className="text-right text-xs text-slate-500 shrink-0">
@@ -1991,10 +2056,10 @@ export function RankingView({
         minPart1ToScore={minPart1ToScore}
         preferredStageFilterId={
           reportMode === 'top60' && isTop60Enabled
-            ? !isMataNorteChampionship && mataNorteStage
-              ? mataNorteStage.id
-              : '__general_top60__'
-            : undefined
+            ? (mataNorteStage?.id ?? currentReportStage?.id ?? orderedStages[0]?.id)
+            : reportMode === 'stage' && activeStage
+              ? activeStage.id
+              : undefined
         }
       />
     </div>

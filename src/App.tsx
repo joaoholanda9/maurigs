@@ -169,6 +169,7 @@ export default function App() {
             modality={activeChamp.modality}
             part1Minutes={activeChamp.rules.part1Minutes}
             part2Minutes={activeChamp.rules.part2Minutes}
+            scoringPositions={activeChamp.rules.scoringPositions}
             minPart1ToScore={activeChamp.rules.minPart1ToScore}
             readOnly={isReadOnly}
             stages={store.state.stages}
@@ -191,6 +192,8 @@ export default function App() {
             seasonYear={store.state.seasonYear}
             modality={activeChamp.modality}
             plannedStages={activeChamp.plannedStages}
+            scoringPositions={activeChamp.rules.scoringPositions}
+            minPart1ToScore={activeChamp.rules.minPart1ToScore}
             readOnly={isReadOnly}
             stages={store.state.stages}
             birds={store.state.birds}

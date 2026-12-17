@@ -50,7 +50,7 @@ export interface Bird {
   createdAt: string;
 }
 
-export type StageCertificateTheme = 'flag' | 'dark_gold';
+export type StageCertificateTheme = 'flag' | 'dark_gold' | 'forest';
 
 export interface Stage {
   id: string;

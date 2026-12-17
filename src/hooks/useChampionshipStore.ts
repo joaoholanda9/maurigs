@@ -25,7 +25,9 @@ import type {
 import { BIRD_MODALITIES } from '../types/championship';
 import {
   getDefaultModalityRules,
+  getMataNorteScoringBirdIds,
   getNextAvailableStakeNumber,
+  isMataNorteEventChampionship,
   normalizeBirdName,
 } from '../utils/scoring';
 
@@ -95,7 +97,9 @@ function sanitizeStages(
         ? s.closedAt
         : legacyChampionshipClosedAt,
     certificateTheme:
-      s.certificateTheme === 'flag' || s.certificateTheme === 'dark_gold'
+      s.certificateTheme === 'flag' ||
+      s.certificateTheme === 'dark_gold' ||
+      s.certificateTheme === 'forest'
         ? s.certificateTheme
         : undefined,
     logoDataUrl: sanitizeEventLogo(s.logoDataUrl),
@@ -218,23 +222,43 @@ function sanitizeChampionship(raw: Partial<Championship>): Championship {
       ? Math.max(parsedPlanned, stages.length)
       : Math.max(26, stages.length);
 
+  const sanitizedRules = sanitizeRules(raw.rules, modality);
+  const champName =
+    typeof raw.name === 'string' && raw.name.trim()
+      ? raw.name.trim()
+      : INITIAL_CHAMPIONSHIP_NAME;
+
+  const scoringIds = getMataNorteScoringBirdIds(
+    champName,
+    stages,
+    entries,
+    birds,
+    {
+      scoringPositions: sanitizedRules.scoringPositions,
+      minPart1ToScore: sanitizedRules.minPart1ToScore,
+    }
+  );
+  const finalBirds = scoringIds
+    ? (() => {
+        const enteredIds = new Set(entries.map((e) => e.birdId));
+        return birds.filter((b) => scoringIds.has(b.id) || enteredIds.has(b.id));
+      })()
+    : birds;
+
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id : generateId('champ'),
-    name:
-      typeof raw.name === 'string' && raw.name.trim()
-        ? raw.name.trim()
-        : INITIAL_CHAMPIONSHIP_NAME,
+    name: champName,
     modality,
     seasonYear,
     plannedStages,
-    rules: sanitizeRules(raw.rules, modality),
+    rules: sanitizedRules,
     status: 'Em andamento',
     createdAt:
       typeof raw.createdAt === 'string' && raw.createdAt
         ? raw.createdAt
         : new Date().toISOString(),
     closedAt: undefined,
-    birds,
+    birds: finalBirds,
     stages,
     entries,
     stageReminder: sanitizeStageReminder(raw.stageReminder),
@@ -457,7 +481,31 @@ export function useChampionshipStore() {
     return counts;
   }, [multiState.championships, activeChampionship.id]);
 
+  const isActiveMataNorteRestricted = useMemo(() => {
+    if (
+      !isMataNorteEventChampionship(
+        activeChampionship.name,
+        activeChampionship.stages
+      )
+    ) {
+      return false;
+    }
+    return (
+      getMataNorteScoringBirdIds(
+        activeChampionship.name,
+        activeChampionship.stages,
+        activeChampionship.entries,
+        activeChampionship.birds,
+        {
+          scoringPositions: activeChampionship.rules.scoringPositions,
+          minPart1ToScore: activeChampionship.rules.minPart1ToScore,
+        }
+      ) !== null
+    );
+  }, [activeChampionship]);
+
   const missingModalityDatabaseBirds = useMemo(() => {
+    if (isActiveMataNorteRestricted) return [];
     const existingSignatures = new Set(
       activeChampionship.birds.map((b) => getBirdSignature(b))
     );
@@ -466,7 +514,7 @@ export function useChampionshipStore() {
       activeChampionship.modality,
       activeChampionship.id
     ).filter((b) => !existingSignatures.has(getBirdSignature(b)));
-  }, [multiState.championships, activeChampionship]);
+  }, [multiState.championships, activeChampionship, isActiveMataNorteRestricted]);
 
   // Backward-compatible ChampionshipState projection for the active championship
   const state: ChampionshipState = useMemo(
@@ -877,6 +925,10 @@ export function useChampionshipStore() {
         addedCount: 0,
         error: 'Campeonato encerrado. Não é possível importar aves.',
       };
+    }
+
+    if (isActiveMataNorteRestricted) {
+      return { ok: true, addedCount: 0 };
     }
 
     const addedCount = missingModalityDatabaseBirds.length;

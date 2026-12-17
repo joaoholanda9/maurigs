@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bird, BirdModality, Stage, StageEntry } from '../types/championship';
 import {
   compareStakeNumbers,
+  filterMataNorteScoringBirds,
   formatDatePtBr,
   formatScoreValue,
   formatTenthsAsTime,
@@ -33,6 +34,7 @@ interface MobileRegisterViewProps {
   modality?: BirdModality;
   part1Minutes?: number;
   part2Minutes?: number;
+  scoringPositions?: number;
   minPart1ToScore?: number;
   readOnly?: boolean;
   stages: Stage[];
@@ -58,6 +60,7 @@ export function MobileRegisterView({
   modality,
   part1Minutes = 10,
   part2Minutes = 15,
+  scoringPositions = 30,
   minPart1ToScore = 1,
   readOnly = false,
   stages,
@@ -175,17 +178,26 @@ export function MobileRegisterView({
     [stageItems]
   );
 
+  const { birds: registeredBirds } = useMemo(
+    () =>
+      filterMataNorteScoringBirds(championshipName, stages, entries, birds, {
+        scoringPositions,
+        minPart1ToScore,
+      }),
+    [championshipName, stages, entries, birds, scoringPositions, minPart1ToScore]
+  );
+
   const duplicateNameKeys = useMemo(
-    () => getDuplicateBirdNameKeys(birds),
-    [birds]
+    () => getDuplicateBirdNameKeys(registeredBirds),
+    [registeredBirds]
   );
 
   const availableBirds = useMemo(
     () =>
-      birds
+      registeredBirds
         .filter((b) => !enrolledBirdIds.has(b.id))
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
-    [birds, enrolledBirdIds]
+    [registeredBirds, enrolledBirdIds]
   );
 
   const stageNumbersStats = useMemo(() => {
@@ -972,7 +984,7 @@ export function MobileRegisterView({
             )}
 
             <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
-              {birds.length === 0 ? (
+              {registeredBirds.length === 0 ? (
                 <div className="p-5 text-center">
                   <p className="text-xs sm:text-sm text-slate-600">
                     Nenhuma ave cadastrada ainda.
